@@ -2,6 +2,7 @@ import type { Collective } from '../collective/Collective.js';
 import type { Mind, MindJSON, MindSettings } from '../mind/mind.js';
 import type { MindEvent } from '../mind/mind-types.js';
 import type { Arc, ArcResult, Step } from '../arc/arc-types.js';
+import type { ArcHandler } from '../arc/run.js';
 import { lawGroup, type Law, type LawSpec } from '../arc/laws.js';
 import { hand, internalsOf } from '../internals.js';
 import type { Destination, MoveOpts } from '../world/mover.js';
@@ -199,7 +200,8 @@ export class Character<TEntity = unknown> extends ArcRunner<TEntity> {
 		return {
 			...super.toJSON(),
 			tags: [...this.tags],
-			mind: this._mind?.toJSON(),
+			// A mind given for a step its program set aside is given again as that step runs again.
+			mind: this.hasProgramAside ? undefined : this._mind?.toJSON(),
 			mindSettings: this.mindSettings && { ...this.mindSettings },
 		};
 	}
@@ -208,6 +210,12 @@ export class Character<TEntity = unknown> extends ArcRunner<TEntity> {
 	protected override handOver(step:Step, signal?:AbortSignal):Promise<ArcResult> | undefined {
 		const collective = this._collective;
 		return collective?.commander === this && !this.activeVerbs().has(step.verb) ? internalsOf(collective).handToUnit(step, signal) : undefined;
+	}
+
+	/** Its own laws, and its collective's over it. */
+	protected override lawsOverIt():ArcHandler[] {
+		const collective = this._collective;
+		return [...super.lawsOverIt(), ...collective ? internalsOf(collective).lawHandlersFor(this, () => true) : []];
 	}
 
 	/** Its runner part, tags and mind settings. */

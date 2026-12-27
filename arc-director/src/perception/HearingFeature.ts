@@ -105,7 +105,7 @@ export class HearingFeature<TEntity = unknown> extends Feature<TEntity> {
 	 * How character `listenerID` hears a line `speakerID` says now, in a `tone` or plainly: its `words`, `muffled`
 	 * (too far, too quiet against the noise, or through something), or nothing when it is drowned or out of earshot.
 	 */
-	public speech(speakerID:string, listenerID:string, tone?:SayToneDef):'words' | 'muffled' | undefined {
+	public speech(speakerID:string, listenerID:string, tone?:Pick<SayToneDef, 'words'>):'words' | 'muffled' | undefined {
 		const line:Made<TEntity> = { from: speakerID, sound: { name: 'speech', loudness: tone?.words ?? SPEAKING }, at: this.director.time, told: new Map() };
 		const heard = this.heardBy(listenerID, line);
 		const noise = heard && this.noiseAt(listenerID, `speech@${speakerID}`);

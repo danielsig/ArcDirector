@@ -18,8 +18,8 @@ import { gameWorld } from '../../director/game-world';
 import { spawnScene } from '../../engine/spawn-scene';
 import { Deposit } from '../../kit/deposits/deposits';
 import { getDef } from '../../items/defs';
-import { instantiateDef } from '../../items/instance';
-import { listCarried, tryInsert } from '../../items/inventory';
+import { instantiateDef, itemID } from '../../items/instance';
+import { findCarried, listCarried, removeFromBags, tryInsert } from '../../items/inventory';
 import { Banner } from '../../kit/banner/banner';
 import { ArchBridge } from '../../kit/bridge/arch-bridge';
 import { Fountain } from '../../kit/fountain/fountain';
@@ -38,6 +38,7 @@ import { roomBounds, spawnChunkEntities } from '../../world/spawn';
 import { SCENES } from '../scene-registry';
 import { TOWNSFOLK } from './town-hive';
 import { TOWN } from './town-scene';
+import { BRIDGE_CHARM, REEVE_CHARM } from './town-relays';
 import { TOWN_DAY } from '../../render/look';
 
 /** A model that never answers: every thought stays under way. */
@@ -144,6 +145,24 @@ describe('the town', () => {
 		assert.deepEqual([world.player?.id, rig.targetID, queue.isAiOn(VALERIUS), queue.isAiOn(MORRIGAN)], [VALERIUS, VALERIUS, false, true]);
 		playAs(host, body('Player'));
 		assert.deepEqual([world.player?.id, world.isBodiless(body('Player')), queue.isAiOn(VALERIUS), queue.isAiOn(MORRIGAN)], ['Player', true, true, true], 'as a camera the player plays no hero, and both think');
+		director.dispose();
+	});
+
+	it('carries a line said into the watchwoman\'s open charm to whoever holds its pair, wherever they stand, and shows it the hero played', async () => {
+		const { world, host, director } = await town();
+		const talk = director.getTalk()!;
+		assert.ok(distanceXZ(world.findByID('Wynne')!.transform.position, world.findByID('Aldous')!.transform.position) > 10);
+		assert.ok(talk.say('Wynne', 'Wolves at the ford.', BRIDGE_CHARM, world.time).heard?.includes('Aldous'));
+		assert.ok(talk.say('Aldous', 'Hold the gate.', 'Wynne', world.time).heard?.includes('Wynne'), 'he heard her on it');
+		assert.equal(talk.canSay('Wynne', 'Ingram').ok, false, 'one never heard on a charm far off is out of earshot');
+		const charm = findCarried(world.findByID('Aldous')!, (item) => itemID(item) === REEVE_CHARM)!;
+		removeFromBags(world.findByID('Aldous')!, charm);
+		tryInsert(world.findByID(VALERIUS)!, charm);
+		playAs(host, world.findByID(VALERIUS)!);
+		// Out of Wynne's earshot, so only the charm carries her words.
+		standAt(world.findByID(VALERIUS)!, ...TOWNSFOLK.find(({ id }) => id === 'Hob')!.cell);
+		talk.say('Wynne', 'All quiet again.', 'Aldous', world.time);
+		assert.match(world.hudMessage, /^Wynne says to Aldous over .*Charm: "All quiet again."$/);
 		director.dispose();
 	});
 

@@ -1,4 +1,4 @@
-import { STOCK_COLLECTIVE_VERBS, STOCK_FORMATION_VERBS, type ArcDirector, type CollectiveSpec, type MemoryDraft } from 'arc-director';
+import { STOCK_COLLECTIVE_VERBS, STOCK_FORMATION_VERBS, type ArcDirector, type CollectiveSpec, type LawSpec, type MemoryDraft } from 'arc-director';
 import type { GameObject } from '@arc-director/kindling';
 import { GAME_VERBS } from '../../director/game-verbs';
 import { getDef } from '../../items/defs';
@@ -9,6 +9,7 @@ import type { EntityLegend } from '../../world/decode-glyph-chunk';
 import { MORRIGAN, VALERIUS } from '../party-heroes';
 import { TOWN_LEGEND } from './town-legend';
 import { selfOf } from './town-people';
+import { BRIDGE_CHARM, REEVE_CHARM } from './town-relays';
 
 /** What a seller sells: its item def, and its price in gold. */
 interface Ware {
@@ -16,10 +17,11 @@ interface Ware {
 	ask:number;
 }
 
-/** What someone carries to work with from the start: an item def, and how many. */
+/** What someone carries to work with from the start: an item def, how many, and what this copy is called where it is not its def's name. */
 interface Stock {
 	defID:string;
 	count:number;
+	name?:string;
 }
 
 /**
@@ -173,6 +175,7 @@ export const TOWNSFOLK:readonly Townsman[] = [
 	},
 	{
 		id: 'Aldous', role: 'Reeve', of: 'Traders', home: 'GuildHouse', post: 'Fountain', model: 'Robe', cell: [58, 31], dye: { robe: 0x34465e },
+		stock: [{ defID: 'echo_charm', count: 1, name: REEVE_CHARM }],
 		day: `go_to(Fountain)
 			wait(seconds=30)
 			go_to(AleStall)
@@ -188,7 +191,9 @@ export const TOWNSFOLK:readonly Townsman[] = [
 	},
 	{
 		id: 'Wynne', role: 'Watchwoman', of: 'Traders', home: 'GuildHouse', post: 'Bridge', model: 'KnightFemale', cell: [50, 44], equip: SWORD, dye: { armor: 0x464852 },
+		stock: [{ defID: 'echo_charm', count: 1, name: BRIDGE_CHARM }],
 		day: `go_to(Bridge)
+			say("Bridge watch to the reeve: all quiet at the bridge.", to=${BRIDGE_CHARM})
 			wait(seconds=30)
 			go_to(BridgeGate)
 			wait(seconds=20)
@@ -496,7 +501,7 @@ function unit(townsman:Townsman):SceneCharacter {
 			dye,
 			packLoot: [
 				...wares.map((ware) => ({ defID: ware.defID, name: wareName(ware), count: 20 })),
-				...stock.map(({ defID, count }) => ({ defID, name: itemID(getDef(defID)), count })),
+				...stock.map(({ defID, count, name }) => ({ defID, name: name ?? itemID(getDef(defID)), count })),
 			],
 			...stallYaw === undefined ? {} : { yaw: stallYaw + Math.PI, marketplaceNPC: { post } },
 		},
@@ -505,8 +510,19 @@ function unit(townsman:Townsman):SceneCharacter {
 
 export const TOWNSFOLK_CHARACTERS:SceneCharacters = TOWNSFOLK.map(unit);
 
-/** The verbs of everyone in town: no laws of their own, which the scene's and the gamemaster's are. */
-export const TOWN_VERBS = [...GAME_VERBS.filter((verb) => verb !== 'law' && verb !== 'unlaw'), 'offer', 'sit', 'sleep', 'open', 'close', 'read', 'make', 'fish', 'operate'];
+/**
+ * The verbs of everyone in town: no laws of their own, which the scene's and the gamemaster's are. `think_for_yourself` is
+ * a townsman's alone: one whose own mind writes its programs is never offered it.
+ */
+export const TOWN_VERBS = [...GAME_VERBS.filter((verb) => verb !== 'law' && verb !== 'unlaw'), 'offer', 'sit', 'sleep', 'open', 'close', 'read', 'make', 'fish', 'operate', 'think_for_yourself'];
+
+/** The watch: whoever of it sees a wolf near thinks for itself a while, to keep the town safe. */
+const WOLF_SIGHTED:LawSpec = {
+	name: 'wolf_sighted',
+	who: 'units.filter("Watchwoman")',
+	watch: 'some(others.filter("enemy").nearby(20))',
+	arc: 'think_for_yourself("A wolf is near: keep the townsfolk safe", within=90)',
+};
 
 /** What a collective orders its people with. No formations: townsfolk do not march. */
 const ORDERS = STOCK_COLLECTIVE_VERBS.filter((verb) => !(STOCK_FORMATION_VERBS as readonly string[]).includes(verb));
@@ -526,6 +542,7 @@ function collective(id:GuildID):CollectiveSpec<GameObject> {
 	const { self, interest, traits } = GUILDS[id];
 	return {
 		kit: { verbs: [...TOWN_VERBS, ...ORDERS] },
+		laws: [WOLF_SIGHTED],
 		// One townsman per order: a filter would march them all.
 		maxUnitsPerCommand: 1,
 		identity: { role: 'Hive', traits },
@@ -544,6 +561,7 @@ function collective(id:GuildID):CollectiveSpec<GameObject> {
 				town: 'Brackenford is a river town. Bridge crosses the river from the west bank\'s cottages onto the cobbled square, with Fountain, five stalls and the tall houses round it. Past the town\'s east edge are the wilds.',
 				strangers: 'Two strangers came into town at sunset, a knight and a witch, and have a room at StagTavern. Nobody here knows them yet.',
 				smith: 'Ingram the smith smelts and forges for whoever pays him: Iron from IronOre at Forge, tools and swords from Iron at Anvil.',
+				charms: `Wynne of the watch carries ${BRIDGE_CHARM} and Aldous the reeve ${REEVE_CHARM}, a pair of echo charms: whoever holds one hears what is said into the other, however far off.`,
 			}).map(([key, text]) => ({ text, tags: ['backstory', key], pinned: true })),
 			...PRICES,
 		],

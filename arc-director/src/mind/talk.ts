@@ -167,6 +167,8 @@ export type SpeechUtterance = {
 	audio?:Promise<SpeechAudio | undefined>;
 	/** It was spoken into a microphone (`TalkFeature.spoke`), so it already had a voice. */
 	isSpoken?:boolean;
+	/** In `onHeard`, the relay this listener heard it over (`addRelays`), by id: a radio's crackle. None where it was said. */
+	via?:string;
 };
 
 /**
@@ -191,6 +193,30 @@ export function secondsToSay(text:string):number {
 }
 
 export type Muffled = { speakerID:string; spoken:string; said:TextWithIDs; targets:string[]; until:number; as?:SayTone; feeling?:Feeling };
+
+/**
+ * A line a relay took in, as talk tells it where the relays on its feed give it out: what was `spoken`, kept by id from
+ * its speaker's words (`said`), who heard it where it was said (`heardBy`), and who of them made out its words (`clearly`).
+ */
+export interface RelayedLine {
+	speakerID:string;
+	spoken:string;
+	said:TextWithIDs;
+	targets:string[];
+	timestamp:number;
+	heardBy:string[];
+	clearly:string[];
+	as?:SayTone;
+	feeling?:Feeling;
+}
+
+/** One a relayed line reaches: the relay it comes over (`via`), how it is told (`over [Charm1]`), and whether its words are made out. */
+export interface RelayHearer {
+	listenerID:string;
+	via:string;
+	over:TextWithIDs;
+	clear:boolean;
+}
 
 export function addressees(to?:SayTo):string[] {
 	if (to === undefined) {
@@ -259,15 +285,19 @@ export function uniqueNames(names:readonly string[]):string[] {
 
 /**
  * A line as heard clearly, told as it was said (`manner`): `[Ann] shouts angrily to [Bob]: "Run!"`, plainly `says`.
- * Speaker, listeners and whom the line names are ids, for each reader to name: Bob reads `to you`.
+ * Speaker, listeners and whom the line names are ids, for each reader to name: Bob reads `to you`. `tail` follows
+ * whom it was to (`over [Charm1]`).
  */
-export function saysLine(speaker:string, spoken:TextWithIDs, to:readonly string[], tail = '', manner?:string):TextWithIDs {
+export function saysLine(speaker:string, spoken:TextWithIDs, to:readonly string[], tail:string | TextWithIDs = '', manner?:string):TextWithIDs {
 	const says = manner ?? 'says';
 	const toWhom = to.length > 0 ? joinTextWithIDs(' to ', listIDs(to)) : '';
-	return joinTextWithIDs(listIDs([speaker]), ` ${says}`, toWhom, `${tail}: "`, spoken, '"');
+	return joinTextWithIDs(listIDs([speaker]), ` ${says}`, toWhom, tail, ': "', spoken, '"');
 }
 
-/** How a listener hears `spoken`, `speaker` and `to` by id. */
+/**
+ * How a listener hears `spoken`, `speaker` and `to` by id; `over` a relay, how it came (`over [Charm1]`). Muffled where it
+ * was said, it tells them to get closer; muffled over a relay, it does not, for no step closer makes it clearer.
+ */
 export function heardLine(
 	speaker:string,
 	spoken:TextWithIDs,
@@ -276,13 +306,19 @@ export function heardLine(
 	clear:boolean,
 	mentioned:boolean,
 	manner?:string,
+	over?:TextWithIDs,
 ):TextWithIDs {
 	if (clear) {
-		return saysLine(speaker, spoken, to, '', manner);
+		return saysLine(speaker, spoken, to, over ? joinTextWithIDs(' ', over) : '', manner);
 	}
 	const muff = muffleSpeech(showTextWithIDs(spoken));
 	const who = listIDs([speaker]);
 	const named = mentioned && !addressed ? ' You hear yourself spoken of.' : '';
+	if (over) {
+		return addressed
+			? joinTextWithIDs(who, ` ${manner ?? 'is speaking'} to you `, over, `, but you only catch: "${muff}".`)
+			: joinTextWithIDs(who, ` ${manner ?? 'is talking'} `, over, `. You catch: "${muff}".${named}`);
+	}
 	return addressed
 		? joinTextWithIDs(who, ` ${manner ?? 'is speaking'} to you, but you only catch: "${muff}". Get closer to `, who, ' to hear clearly.')
 		: joinTextWithIDs(who, ` ${manner ?? 'is talking'} nearby. You catch: "${muff}". Get closer to `, who, ` to hear clearly.${named}`);

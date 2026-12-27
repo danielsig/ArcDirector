@@ -293,6 +293,8 @@ export interface VerbDef {
 	 * stops once the trigger is no longer true.
 	 */
 	endless?:boolean;
+	/** Only another gives it (`think_for_yourself`): it is never offered to a runner whose own mind writes its programs. */
+	isOrderOnly?:boolean;
 	/**
 	 * How much a step of it changes the world, 0–1: how unsafe it is to replace that step mid-run. A rethink may wake a
 	 * mind only while what remains of its program has little impact (`rethinkingThreshold`), and an Arc whose steps had
@@ -380,7 +382,7 @@ export class VerbRegistry {
 		return this;
 	}
 
-	private define(name:string, { args = {}, help, reply, seen, channels, groupArg, shorthandArg, endless, isRootOnly, impact, whenInside, whenArgIs, cooldown, duration, meanings, examples }:VerbDef):void {
+	private define(name:string, { args = {}, help, reply, seen, channels, groupArg, shorthandArg, endless, isOrderOnly, isRootOnly, impact, whenInside, whenArgIs, cooldown, duration, meanings, examples }:VerbDef):void {
 		const specs = mapValues(args, (arg) => (typeof arg === 'string' ? { kind: arg } : arg));
 		const order = Object.keys(specs);
 		for (const [arg, by] of Object.entries(whenArgIs ?? {})) {
@@ -420,7 +422,7 @@ export class VerbRegistry {
 				throw new Error(`verb ${name}: arg '${key}' is the runtime's, a ${argBase(runtime.kind)}`);
 			}
 		}
-		this._verbs.set(name, { name, args: specs, help, ...(reply ? { reply } : {}), ...(seen ? { seen } : {}), ...(channels !== undefined ? { channels } : {}), ...(groupArg ? { groupArg } : {}), ...(shorthandArg ? { shorthandArg } : {}), ...(endless ? { endless } : {}), ...(isRootOnly ? { isRootOnly } : {}), ...(impact !== undefined ? { impact } : {}), ...(whenInside ? { whenInside } : {}), ...(whenArgIs ? { whenArgIs } : {}), ...(cooldown ? { cooldown } : {}), ...(duration ? { duration } : {}), ...(meanings ? { meanings } : {}), ...(examples ? { examples } : {}) });
+		this._verbs.set(name, { name, args: specs, help, ...(reply ? { reply } : {}), ...(seen ? { seen } : {}), ...(channels !== undefined ? { channels } : {}), ...(groupArg ? { groupArg } : {}), ...(shorthandArg ? { shorthandArg } : {}), ...(endless ? { endless } : {}), ...(isOrderOnly ? { isOrderOnly } : {}), ...(isRootOnly ? { isRootOnly } : {}), ...(impact !== undefined ? { impact } : {}), ...(whenInside ? { whenInside } : {}), ...(whenArgIs ? { whenArgIs } : {}), ...(cooldown ? { cooldown } : {}), ...(duration ? { duration } : {}), ...(meanings ? { meanings } : {}), ...(examples ? { examples } : {}) });
 	}
 
 	/** Full catalog. Nested unit / loop / law arcs may name verbs this kit does not grant the thinker. */

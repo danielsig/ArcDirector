@@ -411,6 +411,14 @@ export const ITEM_DEFS:{ [id:string]:ItemDef } = {
 			] },
 		},
 	},
+	echo_charm: {
+		id: 'echo_charm',
+		name: 'Echo charm',
+		meshID: 'item_key',
+		color: 0x8a9aa8,
+		about: 'A small copper charm on a cord. What its holder says into it is heard in its pair, however far off, and what is said into its pair is heard in it.',
+		components: {},
+	},
 	bridge_crank: {
 		id: 'bridge_crank',
 		aliases: ['Bridge Crank', 'crank'],

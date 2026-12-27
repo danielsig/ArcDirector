@@ -143,6 +143,15 @@ export type RunnerFields<TEntity> = {
 	forgetRoutinePlace():void;
 };
 
+/** A program as a runner holds it: its session, what runs it, its steps, the law it is, and when it began. */
+interface HeldProgram {
+	session:ArcSession | undefined;
+	machine:ArcMachine | undefined;
+	arc:Arc | undefined;
+	law:string | undefined;
+	program:{ arc:Arc; since:number } | undefined;
+}
+
 /** A runner's part of a save: its persona, its laws and how its last arc went. */
 export type ArcRunnerJSON = {
 	persona:PersonaJSON;
@@ -277,6 +286,8 @@ export abstract class ArcRunner<TEntity = unknown> {
 	private _stops = 0;
 	/** What runs its program now, or watches the `when`s it left parked. */
 	private _machine:ArcMachine | undefined;
+	/** The program it set aside ({@link setAside}), as it held it. */
+	private _aside:HeldProgram | undefined;
 	/** A program loaded with it, to go on with at its next tick. */
 	private _resume:SavedProgram | undefined;
 	/** The arc it runs as its routine, once it has run it: never its program. */
@@ -369,7 +380,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 
 	/** Running an arc, or parked with a handler that may still fire. */
 	public get busy():boolean {
-		if (this.liveArc) {
+		if (this.liveArc || this._aside) {
 			return true;
 		}
 		const session = this.arcSession;
@@ -415,7 +426,8 @@ export abstract class ArcRunner<TEntity = unknown> {
 
 	/**
 	 * Verbs this runner never gets, whatever its kit says: every mind verb without a mind, the edits its persona
-	 * forbids, and `choose` without a System One.
+	 * forbids, `choose` without a System One, and to a voice, whose own mind writes its programs, the verbs only
+	 * another gives it (`VerbDef.isOrderOnly`).
 	 */
 	protected withheldVerbs():readonly string[] {
 		const choose = this._systemOne?.() ? [] : [CHOOSE_VERB];
@@ -427,6 +439,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 			...(persona.watchesWritable ? [] : WATCH_EDIT_VERBS),
 			...(persona.sightFocusWritable ? [] : FOCUS_EDIT_VERBS),
 			...choose,
+			...this.isVoice ? this.verbs.list().filter((spec) => spec.isOrderOnly).map((spec) => spec.name) : [],
 		];
 	}
 
@@ -510,6 +523,16 @@ export abstract class ArcRunner<TEntity = unknown> {
 	/** A handler for each of its own laws, by rank. */
 	private lawHandlers():ArcHandler[] {
 		return this.laws.map((law, i) => lawHandler(law, i, this.id));
+	}
+
+	/** The laws that may run over its program, as handlers: its own, and a character's collective's. */
+	protected lawsOverIt():ArcHandler[] {
+		return this.lawHandlers();
+	}
+
+	/** The arcs of {@link lawsOverIt} by law name: what a saved program's steps are found in. */
+	private lawArcs():{ readonly [law:string]:Arc } {
+		return Object.fromEntries(this.lawsOverIt().flatMap((h) => ('verb' in h.source ? [] : [[h.source.name, h.arc]])));
 	}
 
 	/** Resolves once game time moves on: at the next `stamp` that moves it. */
@@ -655,7 +678,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 				return out;
 			};
 			this._machine = resume
-				? restoreArc(resume.machine, resume, run, session, Object.fromEntries(this.laws.map((law) => [law.name, law.arc])), (name) => this.lawHandlers().find((h) => !('verb' in h.source) && h.source.name === name))
+				? restoreArc(resume.machine, resume, run, session, this.lawArcs(), (name) => this.lawsOverIt().find((h) => !('verb' in h.source) && h.source.name === name))
 				: startArc(arc, run, { session, asHandler: handler, open });
 			const result = await drive(this._machine, (parked) => {
 				this._machine = parked;
@@ -923,7 +946,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 	private finishStepOf(arc:Arc):Promise<ArcResult | undefined> | undefined {
 		const session = this.arcSession;
 		const running = this.verb ? this.lastStep : undefined;
-		// A step with no end of its own never hands over: the reply starts it again instead (the endless-step hang, 16).
+		// A step with no end of its own never hands over: the reply starts it again instead, so it does not hang.
 		if (!session || !this.liveArc || session.parked || !running || !arc[0] || formatStep(running) !== formatStep(arc[0]) || this.verbs.get(running.verb)?.endless) {
 			return undefined;
 		}
@@ -1035,10 +1058,10 @@ export abstract class ArcRunner<TEntity = unknown> {
 		return this._aimGroup?.(step) ?? step;
 	}
 
-	/** Whether `id` makes out every word it says from here. */
+	/** Whether `id` makes out every word it says from here, or the relay it would say it into takes them in. */
 	private inEarshot(id:string, as?:SayTone):boolean {
 		const talk = this.talk();
-		return !!talk?.canSay(this.id, id).ok && talk.clear(this.id, id, as);
+		return !!talk?.canSay(this.id, id).ok && talk.clear(this.id, talk.whereToSay(this.id, id), as);
 	}
 
 	/** The walk it takes before `step` acts on the group `ids`, if any. A line everyone already makes out, in the tone it is said in, takes none. */
@@ -1197,7 +1220,48 @@ export abstract class ArcRunner<TEntity = unknown> {
 	/** Stop the running arc, if any, and the host's part of it. What it was asked to choose meanwhile ({@link choose}) is void. */
 	public replaceProgram():void {
 		this._stops += 1;
+		this.takeUp();
 		this.endProgram();
+	}
+
+	/**
+	 * Sets the program it runs aside, a law's or its routine as well, for a step of it whose handler waits: that step goes
+	 * on, its `until` and `within` asked as ever, while what it is given meanwhile runs as its program, as if it were
+	 * idle. {@link takeUp} makes it its program again; {@link replaceProgram} ends it.
+	 */
+	public setAside():void {
+		if (!this.arcSession || this._aside) {
+			return;
+		}
+		this._aside = this.held;
+		this.arcSession = undefined;
+		this.arc = undefined;
+		this._law = undefined;
+		this.liveArc = false;
+	}
+
+	/** The program it set aside is its program again, from where it was, in place of what it ran meanwhile. */
+	public takeUp():void {
+		const aside = this._aside;
+		if (!aside) {
+			return;
+		}
+		this._aside = undefined;
+		this.endProgram();
+		this._programSteps.clear();
+		this.record.clear();
+		({ session: this.arcSession, machine: this._machine, arc: this.arc, law: this._law, program: this._program } = aside);
+		this.liveArc = true;
+	}
+
+	/** Whether it holds a program set aside ({@link setAside}). */
+	public get hasProgramAside():boolean {
+		return !!this._aside;
+	}
+
+	/** Its program as it holds it: the one set aside while there is one, else the one under way. */
+	private get held():HeldProgram {
+		return this._aside ?? { session: this.arcSession, machine: this._machine, arc: this.arc, law: this._law, program: this._program };
 	}
 
 	/** Its program ends here, the host's part of it too: stopped, or to make way for the next. Its routine keeps its place. */
@@ -1267,12 +1331,12 @@ export abstract class ArcRunner<TEntity = unknown> {
 	}
 
 	public toJSON():ArcRunnerJSON {
-		const isOnRoutine = this.isOnRoutine;
+		const isOnRoutine = !!this.held.arc && this.held.arc === this._routine;
 		const routinePlace = isOnRoutine ? this.runPlace() : this._routinePlace;
 		return {
 			persona: this.persona.toJSON(),
 			lastResult: this.lastResult && resultToJSON(this.lastResult),
-			liveArc: this.liveArc && !isOnRoutine,
+			liveArc: (this.liveArc || !!this._aside) && !isOnRoutine,
 			program: isOnRoutine ? undefined : this.savedProgram(),
 			...routinePlace ? { routinePlace } : {},
 			laws: this.laws.map((law) => structuredClone(law)),
@@ -1284,16 +1348,16 @@ export abstract class ArcRunner<TEntity = unknown> {
 		};
 	}
 
-	/** The program it runs, its own (not a law's), saved as it stands; none between programs. */
+	/** The program it holds ({@link held}), its own (not a law's), saved as it stands; none between programs. */
 	private savedProgram():SavedProgram | undefined {
 		const machine = this.runPlace();
-		return machine && { ...structuredClone(this._machine!.program), machine };
+		return machine && { ...structuredClone(this.held.machine!.program), machine };
 	}
 
-	/** Where what it runs now, its program or its routine (not a law's), stands: its machine's state; none between programs. */
+	/** Where what it holds ({@link held}), its program or its routine (not a law's), stands: its machine's state; none between programs. */
 	private runPlace():ArcMachineJSON | undefined {
-		const machine = this.arcSession && this._machine?.session === this.arcSession && !this._law ? this._machine : undefined;
-		return machine?.toJSON(Object.fromEntries(this.laws.map((law) => [law.name, law.arc])));
+		const { session, machine, law } = this.held;
+		return session && machine?.session === session && !law ? machine.toJSON(this.lawArcs()) : undefined;
 	}
 
 	/** Run `arc` as its routine: from where something last cut it off, else from its start. */
@@ -1490,7 +1554,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 		return near && near.status !== 'ok' ? { ...near, verb: step.verb } : this.execute(step, body, signal);
 	}
 
-	/** `say` through talk, walking up to whoever it is said to first. Only call with talk attached. */
+	/** `say` through talk, walking up to whoever it is said to first, or to the relay it says it into. Only call with talk attached. */
 	public async speak(step:Step):Promise<SayResult> {
 		const group = groupTargets(step, this.verbs);
 		if (group) {
@@ -1499,7 +1563,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 		const to = sayToOf(step.args);
 		// Close enough to talk is where they make out every word, wherever that is for the host.
 		for (const id of [to ?? []].flat()) {
-			const near = await this.walk({ target: id }, 'say', { using: 'go_to', check: () => (this.inEarshot(id, toneOf(step.args)) ? 'in earshot' : undefined) });
+			const near = await this.walk({ target: this.talk()!.whereToSay(this.id, id) }, 'say', { using: 'go_to', check: () => (this.inEarshot(id, toneOf(step.args)) ? 'in earshot' : undefined) });
 			if (near && near.status !== 'ok') {
 				return { ...near, verb: 'say' };
 			}

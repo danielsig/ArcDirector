@@ -303,8 +303,11 @@ export abstract class Feature<TEntity = unknown> {
 	 */
 	public looked(id:string, salience:ReadonlyMap<string, number>):void {}
 
-	/** How `turn` was said, in the word Current Conversation shows it with (`growls`, `angrily`); features' words join in order. */
-	public manner(turn:Manner):string | undefined {
+	/**
+	 * How `turn` was said, in the word Current Conversation shows it with (`growls`, `angrily`, `over Charm1`), each name
+	 * in it as its reader names it; features' words join in order.
+	 */
+	public manner(turn:Manner):NamingText | undefined {
 		return undefined;
 	}
 

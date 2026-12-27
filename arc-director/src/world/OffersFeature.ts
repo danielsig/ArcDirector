@@ -4,7 +4,7 @@ import { Collective } from '../collective/Collective.js';
 import { Feature, type PromptPart } from '../director/Feature.js';
 import { isRecord, type JsonValue } from '../json.js';
 import type { Mind } from '../mind/mind.js';
-import { makesOut } from '../perception/earshot.js';
+import { makesOutHere } from '../perception/earshot.js';
 import { internalsOf } from '../internals.js';
 import { isEmpty, lots, offerText, sameGoods, times, type Offer, type OfferMatch } from './offers.js';
 
@@ -83,13 +83,13 @@ export class OffersFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/**
 	 * Whether character `fromID` may make an offer to `toID`: the host's `canOffer` where it answers; else, a deal being
-	 * spoken, whether `toID` makes out its words ({@link makesOut}).
+	 * spoken, whether `toID` makes out its words where they stand ({@link makesOutHere}): a deal is struck face to face.
 	 */
 	public canOffer(fromID:string, toID:string):boolean {
 		const world = this.director.world;
 		const [from, to] = [world?.find(fromID), world?.find(toID)];
 		const said = from === undefined || to === undefined ? undefined : world?.transfers?.canOffer?.(from, to);
-		return said ?? makesOut(this.director, fromID, toID);
+		return said ?? makesOutHere(this.director, fromID, toID);
 	}
 
 	/** Why an offer to `name` cannot be made where {@link canOffer} says no: out of earshot where words decide it, else out of sight. */

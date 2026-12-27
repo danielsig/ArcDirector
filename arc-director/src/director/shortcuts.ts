@@ -20,6 +20,7 @@ import { withSTT, STTFeature } from '../speech/STTFeature.js';
 import { withTTS, TTSFeature } from '../speech/TTSFeature.js';
 import { InventoryFeature } from '../perception/carrying.js';
 import { withHearing, HearingFeature } from '../perception/HearingFeature.js';
+import { addRelays, withRelays, RelaysFeature } from '../perception/RelaysFeature.js';
 import { withSight, SightFeature } from '../perception/SightFeature.js';
 import { withRTS, RTSFeature } from '../rts/RTSFeature.js';
 import { withSimpleMindQueue, withPriorityMindQueue } from '../think/queue.js';
@@ -103,6 +104,9 @@ Object.assign(ArcDirector.prototype, {
 	getHearing: featureGetter(HearingFeature),
 	withTalk,
 	getTalk: featureGetter(TalkFeature),
+	addRelays,
+	withRelays,
+	getRelays: featureGetter(RelaysFeature),
 	withSTT,
 	getSTT: featureGetter(STTFeature),
 	withTTS,

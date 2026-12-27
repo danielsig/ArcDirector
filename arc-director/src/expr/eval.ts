@@ -369,8 +369,8 @@ function entityOf(v:ExprVal):ExprEntity | undefined {
 	return asEntity(v.kind === 'list' && v.value.length === 1 ? v.value[0] : v);
 }
 
-/** Functions of what is out of view too, by name: whoever has fallen, what is carried, who owns what, and the places one is in. */
-const BY_NAME = new Set(['hasFallen', 'isCarrying', 'owner', 'owns', 'isInside']);
+/** Functions of what is out of view too, by name: whoever has fallen, what is carried, who owns what, the places one is in, and who was heard. */
+const BY_NAME = new Set(['hasFallen', 'isCarrying', 'owner', 'owns', 'isInside', 'heard']);
 
 /**
  * The value the function `fn` is called with for its argument `ast`: the argument evaluated. When that finds nothing and

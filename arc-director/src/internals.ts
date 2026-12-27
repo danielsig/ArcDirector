@@ -8,6 +8,7 @@ import type { MemoryFields, MemoryPool, MemoryPoolFields, MemoryStore } from './
 import type { Mind, MindFields } from './mind/mind.js';
 import type { MindMemory, MindMemoryFields } from './mind/MindMemory.js';
 import type { TalkFeature, TalkFields } from './mind/TalkFeature.js';
+import type { RelaysFeature, RelaysFields } from './perception/RelaysFeature.js';
 import type { STTFeature, STTFields } from './speech/STTFeature.js';
 import type { TTSFeature, TTSFields } from './speech/TTSFeature.js';
 
@@ -29,6 +30,7 @@ export function internalsOf<TEntity>(owner:Collective<TEntity>):CollectiveFields
 export function internalsOf<TEntity>(owner:ArcRunner<TEntity>):RunnerFields<TEntity>;
 export function internalsOf<TEntity>(owner:Mind<TEntity>):MindFields<TEntity>;
 export function internalsOf<TEntity>(owner:TalkFeature<TEntity>):TalkFields<TEntity>;
+export function internalsOf<TEntity>(owner:RelaysFeature<TEntity>):RelaysFields<TEntity>;
 export function internalsOf<TEntity>(owner:STTFeature<TEntity>):STTFields<TEntity>;
 export function internalsOf<TEntity>(owner:TTSFeature<TEntity>):TTSFields<TEntity>;
 export function internalsOf<TEntity>(owner:AcquaintanceFeature<TEntity>):AcquaintanceFields<TEntity>;

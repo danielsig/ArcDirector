@@ -175,7 +175,6 @@ export function placedSightings(memory:MemoryStore, seer:string):{ id:string; at
 	});
 }
 
-/** `seer`'s own last sighting of `id` in `memory`: the one only it knows. */
 /** A part of what a sense shows that is news when it changes: `key`, what it is compared by, under its sense's name; `text`, as it reads. */
 interface NewsPart {
 	key:string;
@@ -201,6 +200,7 @@ function numbersAside(text:string):string {
 	return text.replace(/\d+(?:\.\d+)?(?:(\s*[a-z]+?)s?\b)?/gi, (whole:string, unit:string | undefined) => `#${unit ?? ''}`);
 }
 
+/** `seer`'s own last sighting of `id` in `memory`: the one only it knows. */
 export function ownSighting(memory:MemoryStore, id:string, seer:string):MemoryRecord | undefined {
 	return memory.all().find((r) => r.tags.includes(seenTag(id)) && r.knownBy.length === 1 && r.knownBy[0] === seer);
 }

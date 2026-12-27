@@ -771,6 +771,7 @@ export class Runners<TEntity> {
 			hasFallen: (id) => isFallen(director.world, id),
 			isInWorld: (id) => director.character(id) !== undefined || director.world?.find(id) !== undefined,
 			canReadOwners: () => !!director.world?.transfers?.getOwner,
+			canReadHeard: () => !!director.getTalk(),
 			rules: (thinking) => internalsOf(director).rulesFor(thinking),
 			isFailureRepaired: (failure) => internalsOf(director).isFailureRepaired(failure),
 			followUps: internalsOf(director).followUps,

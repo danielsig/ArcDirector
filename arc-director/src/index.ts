@@ -149,6 +149,7 @@ export { sectionsOf, type PromptSections } from './director/prompt-sections.js';
 export { SightFeature, type Look, type NoticeRule, type SightOptions } from './perception/SightFeature.js';
 export { SIGHT_RELEVANCE, SightReason, type SightNear } from './perception/relevance.js';
 export { HearingFeature, type HearingOptions } from './perception/HearingFeature.js';
+export { RelaysFeature, type RelaySpec, type RelaysOptions } from './perception/RelaysFeature.js';
 export { MapFeature } from './mind/MapFeature.js';
 export { ScreenshotFeature, type ScreenshotAsk, type ScreenshotOptions, type ScreenshotView } from './mind/ScreenshotFeature.js';
 export { SvgPerceptionFeature, type SvgPerception, type SvgPerceptionOptions } from './mind/SvgPerceptionFeature.js';

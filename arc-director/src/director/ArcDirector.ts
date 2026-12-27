@@ -653,7 +653,7 @@ export class ArcDirector<TEntity = unknown> {
 	 */
 	private tickRoutine(character:Character<TEntity>):void {
 		const routine = this._runners.routines.get(character);
-		if (!routine || character.arcSession || this._time < routine.restUntil) {
+		if (!routine || character.arcSession || character.hasProgramAside || this._time < routine.restUntil) {
 			return;
 		}
 		const game = routine.until ? this._watches.getGameAnswer(character, routine.until) : undefined;

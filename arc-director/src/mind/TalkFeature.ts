@@ -4,7 +4,9 @@ import { argBase, groupTargets } from '../arc/stock-verbs.js';
 import { sayToOf, type ArcRunner } from '../character/arc-runner.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
 import { callEach } from '../director/director-types.js';
-import { Feature, type FeatureFields, type FeatureTick } from '../director/Feature.js';
+import { Feature, type FeatureFields, type FeatureTick, type WatchKernels } from '../director/Feature.js';
+import { textOf } from '../expr/eval.js';
+import type { ExprVal } from '../expr/expr-types.js';
 import type { Feeling } from '../character/feeling.js';
 import { isRecord } from '../json.js';
 import { idsIn, namedText, personOf, showNamingText, textSegments, parseTextWithIDs, showTextWithIDs, voiceOf, type NamingText, type TextWithIDs } from '../character/text-with-ids.js';
@@ -36,6 +38,8 @@ import {
 	talkLine,
 	uniqueNames,
 	type Muffled,
+	type RelayedLine,
+	type RelayHearer,
 	type SayTone,
 	type SayToneDef,
 	type SayResult,
@@ -53,6 +57,12 @@ import { languageLine } from './language.js';
 const SAID_CAP = 6;
 /** Share of a new line's content words an earlier line already had that makes the new line old news. */
 const REPEAT_OVERLAP = 0.8;
+/** Lines each character made out that `heard(...)` asks of. */
+const HEARD_CAP = 16;
+/** Seconds a line made out stays `heard(...)`. */
+const HEARD_WINDOW = 2;
+/** Most of whom a mind heard over a relay earshot names. */
+const HEARD_ON = 8;
 /** Content words a line needs before it can be old news: one with fewer is never turned down. */
 const REPEAT_MIN_WORDS = 2;
 /** What an echo's mind is told. The line itself is left out, so a small model does not copy it back. */
@@ -88,7 +98,6 @@ function shown(mind:Pick<Mind<unknown>, 'nameOf'>, text:NamingText):string {
 	return showNamingText(text, (id) => mind.nameOf(id));
 }
 
-/** What `withTalk` takes: who is in range and how speakers and listeners act (its sense), and who hears every line. */
 /** A label of the speaker's, as `TalkOptions.labelAloud` is asked to say it: whose it is, and whether it is said to them. */
 export type SpokenLabel = { kind:'stranger' | 'voice' | 'figure'; addressed:boolean; speakerID:string; id:string };
 
@@ -97,6 +106,7 @@ function labelAloud({ kind, addressed }:SpokenLabel):string {
 	return addressed ? (kind === 'stranger' ? 'stranger' : 'you there') : `that ${kind}`;
 }
 
+/** What `withTalk` takes: who is in range and how speakers and listeners act (its sense), and who hears every line. */
 export type TalkOptions = TalkSense & Partial<TalkConfig> & {
 	/** Every line said, as it is said: a bubble, a voice. Adds a listener. */
 	onSpoke?:(utterance:SpeechUtterance)=>void;
@@ -129,6 +139,12 @@ export type TalkOptions = TalkSense & Partial<TalkConfig> & {
 export type TalkFields<TEntity> = FeatureFields<TEntity> & {
 	/** Listen through solo character `runner` while it is on no director (`soloCharacter`). */
 	listen(runner:ArcRunner<TEntity>):void;
+	/**
+	 * Tell `line` to each of `hearers` over its relay, once each mind, by the clearest way: never to one who made out its
+	 * words where it was said, nor muffled to one who heard it there. It wakes a mind as a line in the room does; lines
+	 * meant for no one it listens through wait, at most `limit` a thought. Gives who made out its words.
+	 */
+	tellOver(line:RelayedLine, hearers:readonly RelayHearer[], limit:number, utterance?:SpeechUtterance):string[];
 };
 
 /**
@@ -146,8 +162,10 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _muffled = new Map<string, Muffled[]>();
 	/** Each speaker's last line, by {@link wordsOf}, where someone made out its words: one no one did may be said again. */
 	private readonly _lastSaid = new Map<string, string>();
-	/** The last line each character made out, by {@link wordsOf}, who said it, and when. */
-	private readonly _lastHeard = new Map<string, { speakerID:string; words:string; at:number }>();
+	/** The last {@link HEARD_CAP} lines each character made out, by {@link wordsOf}: who said them, when, and over what relay. */
+	private readonly _heard = new Map<string, { speakerID:string; words:string; at:number; via?:string }[]>();
+	/** How many relayed lines meant for no one it listens through each listener was told: what {@link overheardKey} counts. */
+	private readonly _overheard = new WeakMap<ArcRunner<TEntity>, number>();
 	/** When a line to no one in particular last woke each listener. */
 	private readonly _wokeAt = new WeakMap<ArcRunner<TEntity>, number>();
 	private readonly _minds = new WeakMap<Mind<TEntity>, Spoken>();
@@ -172,6 +190,7 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 			listen: (runner) => {
 				this._listeners.set(runner.id, runner);
 			},
+			tellOver: (line, hearers, limit, utterance) => this.tellOver(line, hearers, limit, utterance),
 		} satisfies Omit<TalkFields<TEntity>, keyof FeatureFields<TEntity>>);
 	}
 
@@ -222,9 +241,13 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		return this.attached ? this.director.getFeelings()?.of(id) : undefined;
 	}
 
-	/** How a line said `how` is said, in every feature's words (`Feature.manner`): `shouts angrily`; none said plainly. */
-	private mannerOf(how:Manner):string | undefined {
-		return (this.attached ? internalsOf(this.director).features : [this]).map((feature) => feature.manner(how)).filter(Boolean).join(' ') || undefined;
+	/**
+	 * How a line is said in a tone `as` and a `feeling`, in every feature's words (`Feature.manner`): `shouts angrily`; none
+	 * said plainly. A relay it came over is told apart.
+	 */
+	private mannerOf({ as, feeling }:Manner):string | undefined {
+		const how = defined({ as, feeling });
+		return compact((this.attached ? internalsOf(this.director).features : [this]).map((feature) => feature.manner(how))).map((words) => showNamingText(words)).filter(Boolean).join(' ') || undefined;
 	}
 
 	/** A line said in a tone, said so: `Wolf (growls, to you): …`. */
@@ -286,9 +309,38 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		return speaker && !speaker.mind ? (named) => `${named(hearer)} is not in earshot of ${named(speakerID)}, so nothing reached ${named(hearer)}` : (named) => `${named(hearer)} is not in earshot`;
 	}
 
-	/** Whether `listenerID` would make out `speakerID`'s words said `as` a tone, not just hear them muffled. */
+	/**
+	 * Whether `listenerID` would make out `speakerID`'s words said `as` a tone, not just hear them muffled, where they
+	 * stand; for a relay (`addRelays`), whether it takes them in.
+	 */
 	public clear(speakerID:string, listenerID:string, as?:SayTone):boolean {
+		const relays = this.relays();
+		return this.clearHere(speakerID, listenerID, as) || (!!relays && internalsOf(relays).takesIn(speakerID, listenerID));
+	}
+
+	/**
+	 * Where `speakerID` says a line to `to` from: near them where they are in talking range, seen, or never heard over a
+	 * relay; else at the relay it heard them over (`addRelays`), whoever holds its far end now.
+	 */
+	public whereToSay(speakerID:string, to:string):string {
+		const relays = this.relays();
+		const relay = relays && internalsOf(relays).relayFor(speakerID, to);
+		return relay === undefined || (relay !== to && (this.inRangeHere(speakerID, to) || this.director.getSight()?.sees(speakerID, to) === true)) ? to : relay;
+	}
+
+	/** Whether `speakerID` may say a line to `listenerID` where they stand: one of them has no body, or the host has them in range. */
+	private inRangeHere(speakerID:string, listenerID:string):boolean {
+		return this.bodiless(speakerID) || this.bodiless(listenerID) || this.sense.inRange(speakerID, listenerID);
+	}
+
+	/** Whether `listenerID` would make out `speakerID`'s words said `as` a tone where they stand, with no relay. */
+	private clearHere(speakerID:string, listenerID:string, as?:SayTone):boolean {
 		return this.heardAs(speakerID, listenerID, as) === 'words';
+	}
+
+	/** The relays (`addRelays`), where there are any. */
+	private relays():ReturnType<ArcDirector<TEntity>['getRelays']> {
+		return this.attached ? this.director.getRelays() : undefined;
 	}
 
 	/** How `listenerID` hears a line `speakerID` says `as` a tone: the host's `heardAs`, else hearing's, else every word. */
@@ -433,15 +485,19 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		}
 		const mind = this.attached ? this.director.character(speakerID)?.mind : undefined;
 		const world = this.attached ? this.director.world : undefined;
+		const relays = this.relays();
 		for (const name of targets) {
+			const relay = relays && internalsOf(relays).relayFor(speakerID, name);
 			// One of the cast is someone, though the world finds no body for them now (parked far off).
-			if (world && !internalsOf(this.director).runners.rows.has(name) && world.find(name) === undefined) {
+			if (world && relay === undefined && !internalsOf(this.director).runners.rows.has(name) && world.find(name) === undefined) {
 				return { ok: false, reason: (named) => `there is no ${named(name)}`, nearby };
 			}
-			if (!this.bodiless(speakerID) && !this.bodiless(name) && !this.sense.inRange(speakerID, name)) {
+			const here = this.inRangeHere(speakerID, name);
+			// Into a relay, a line goes to whoever it heard on it, as far as it knows.
+			if (!here && relay === undefined) {
 				return { ok: false, reason: this.outOfEarshot(speakerID, name), nearby };
 			}
-			if (mind && !this.bodiless(name) && !this.canTell(mind.thinkThread(), name, mind)) {
+			if (here && mind && !this.bodiless(name) && !this.canTell(mind.thinkThread(), name, mind)) {
 				return { ok: false, reason: `no one you can make out here answers to ${mind.persona.names.peek(name) ?? name}; get closer first`, nearby };
 			}
 		}
@@ -484,8 +540,8 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (audio) {
 			utterance.audio = audio;
 		}
-		this.attend(utterance);
-		const clearness = toMap(heardBy, (id) => id, (id) => this.clear(speakerID, id, as));
+		this.attend(speakerID, targets, heardBy);
+		const clearness = toMap(heardBy, (id) => id, (id) => this.clearHere(speakerID, id, as));
 		// Whom the line introduces, its speaker or others it points out: whoever makes out the words learns their names.
 		const acquaintance = this.attached ? this.director.getAcquaintance() : undefined;
 		const introduced = acquaintance ? internalsOf(acquaintance).introduced(speakerID, spoken, targets) : [];
@@ -524,20 +580,20 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		}
 		// Told after the line that taught it.
 		tells.forEach((tell) => tell());
+		const relays = this.relays();
+		const relayed = relays ? internalsOf(relays).carry({ speakerID, spoken, said: line, targets, timestamp, heardBy, clearly: [...clearly], ...how }, utterance, tone?.words) : [];
 		this.hearing()?.spoke(speakerID, spoken, tone);
 		const words = wordsOf(spoken);
 		// A line no one made out is no repeat: said again, it may yet be heard.
-		if (clearly.length > 0) {
+		if (clearly.length > 0 || relayed.length > 0) {
 			this._lastSaid.set(speakerID, words);
 		}
 		else {
 			this._lastSaid.delete(speakerID);
 		}
-		for (const id of clearly) {
-			this._lastHeard.set(id, { speakerID, words, at: timestamp });
-		}
+		clearly.forEach((id) => this.keepHeard(id, { speakerID, words, at: timestamp }));
 		// Who it was for and could not make out the words, so the speaker knows the line did not land.
-		const muffled = (targets.length > 0 ? targets : heardBy.filter((id) => this.sense.addresses?.(speakerID, id) ?? true)).filter((id) => id !== speakerID && heardBy.includes(id) && !clearly.includes(id));
+		const muffled = (targets.length > 0 ? targets : heardBy.filter((id) => this.sense.addresses?.(speakerID, id) ?? true)).filter((id) => id !== speakerID && heardBy.includes(id) && !clearly.includes(id) && !relayed.includes(id));
 		const reason = (name:(id:string)=>string):string => {
 			const names = (ids:string[]):string => ids.map(name).join(', ');
 			const said = targets.length > 0 ? `to ${names(targets)}` : clearly.length > 0 ? `heard by ${names(clearly)}` : check.isUnheard ? 'no one in earshot heard it' : 'no one made out the words';
@@ -545,7 +601,7 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		};
 		// A voiced line lasts as long as its clip, from when it is made; one already said into a microphone, no time.
 		const lasts = audio ? audio.then((clip) => (clip ? secondsOf(clip) : this._lasts(utterance))) : isSpoken ? 0 : this._lasts(utterance);
-		return { status: 'ok', verb: 'say', reason, heard: clearly, to: targets, lasts };
+		return { status: 'ok', verb: 'say', reason, heard: [...clearly, ...relayed.filter((id) => !clearly.includes(id))], to: targets, lasts };
 	}
 
 	/**
@@ -593,7 +649,7 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 	public offered(speakerID:string, to:string | undefined, event:MindEvent, timestamp = 0):void {
 		const targets = to === undefined ? [] : [to];
 		const reached = new Set<ArcRunner<TEntity>>();
-		const hearers = to === undefined ? this.hearers(speakerID, []).filter((id) => this.clear(speakerID, id)) : targets;
+		const hearers = to === undefined ? this.hearers(speakerID, []).filter((id) => this.clearHere(speakerID, id)) : targets;
 		// Said aloud: its speaker by voice, as a line names them; whom it is about stays who they are.
 		const tells = this.place(speakerID, hearers);
 		const text:NamingText = (name) => showNamingText(event.text, (id) => name(id === speakerID ? voiceOf(id) : id));
@@ -616,7 +672,7 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 	 */
 	private addressee(speakerID:string, now:number):string | undefined {
 		const nearby = this.nearby(speakerID);
-		const last = this._lastHeard.get(speakerID);
+		const last = this.lastHeardHere(speakerID);
 		const to = last && now - last.at < this.config.replyWindow && nearby.includes(last.speakerID) ? last.speakerID : nearby.length === 1 ? nearby[0] : undefined;
 		return to && this.sayCheck(speakerID, to).ok ? to : undefined;
 	}
@@ -646,9 +702,9 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/**
 	 * `onHeard` for character `id`, if the library knows it: `utterance` as it made it out, in its names, `line` (what
-	 * was `spoken`, by id) told as it heard it, clearly or not, as its mind is told.
+	 * was `spoken`, by id) told as it heard it, clearly or not, as its mind is told; `over` a relay, how it came.
 	 */
-	private tellHeard(id:string, { heardBy, ...said }:SpeechUtterance, line:TextWithIDs, spoken:string, clear:boolean):void {
+	private tellHeard(id:string, { heardBy, ...said }:Omit<SpeechUtterance, 'heardBy'> & Partial<Pick<SpeechUtterance, 'heardBy'>>, line:TextWithIDs, spoken:string, clear:boolean, over?:TextWithIDs):void {
 		const runner = this.attached ? this.director.character(id) : this._listeners.get(id);
 		if (!runner) {
 			return;
@@ -656,7 +712,7 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		const { speakerID } = said;
 		const targets = addressees(said.to);
 		const own = this.namesOf([id]);
-		const heard = heardLine(voiceOf(speakerID), line, isNamed(targets, own), targets, clear, speechMentionsName(spoken, own), this.mannerOf(said));
+		const heard = heardLine(voiceOf(speakerID), line, isNamed(targets, own), targets, clear, speechMentionsName(spoken, own), this.mannerOf(said), over);
 		const thinker = runner.owner ?? runner;
 		// A mind's book names the voice; with none, a voice is someone unless it sees them.
 		const shown = (who:string):string | undefined => (thinker.mind || personOf(who) === who ? who : this.sees(id, speakerID) ? speakerID : undefined);
@@ -679,13 +735,13 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 				if (listener && saidBy(listener, row.speakerID)) {
 					return false;
 				}
-				if (!listener || !this.clear(row.speakerID, id, row.as)) {
+				if (!listener || !this.clearHere(row.speakerID, id, row.as)) {
 					return !!listener;
 				}
 				const names = this.namesFor(listener);
 				const addressed = isNamed(row.targets, names.you);
 				const meant = addressed || isNamed(row.targets, names.ours) || speechMentionsName(row.spoken, names.ours) || !!this.toneOf(row.as)?.wakes || this.faceToFace(row.speakerID, id);
-				this._lastHeard.set(id, { speakerID: row.speakerID, words: wordsOf(row.spoken), at: now });
+				this.keepHeard(id, { speakerID: row.speakerID, words: wordsOf(row.spoken), at: now });
 				const acquaintance = this.attached ? this.director.getAcquaintance() : undefined;
 				const book = this.attached ? this.director.character(row.speakerID)?.mind?.persona.names : undefined;
 				const tells = this.place(row.speakerID, [id], () => true, acquaintance ? internalsOf(acquaintance).introduced(row.speakerID, row.spoken, row.targets) : []);
@@ -711,7 +767,7 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 			return undefined;
 		}
 		const words = wordsOf(spoken);
-		const heard = this._lastHeard.get(speakerID);
+		const heard = this.lastHeardHere(speakerID);
 		const flagged = !words
 			? undefined
 			: this._lastSaid.get(speakerID) === words
@@ -721,6 +777,35 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 					: undefined;
 		const verdict = flagged && typeof rule === 'function' ? rule(speakerID, spoken) : false;
 		return verdict === true ? undefined : typeof verdict === 'string' ? verdict : flagged;
+	}
+
+	/** Keeps `line` as one character `id` made out, the last {@link HEARD_CAP}. */
+	private keepHeard(id:string, line:{ speakerID:string; words:string; at:number; via?:string }):void {
+		const lines = getOrAdd(this._heard, id, () => []);
+		lines.push(line);
+		lines.splice(0, lines.length - HEARD_CAP);
+	}
+
+	/** The last line character `id` made out where it stands, not over a relay: whom its next line answers. */
+	private lastHeardHere(id:string):{ speakerID:string; words:string; at:number } | undefined {
+		return this._heard.get(id)?.filter((line) => line.via === undefined).at(-1);
+	}
+
+	/**
+	 * `heard(Aldous, "wolves")`: whether `runner`, or any character it listens through, made out in the last
+	 * {@link HEARD_WINDOW} seconds a line each name said or came over, holding each string's words. A string names someone
+	 * where it is one of the cast or a relay; else it is words.
+	 */
+	public override watchKernels(runner:ArcRunner<TEntity>):WatchKernels {
+		const isName = (id:string):boolean => internalsOf(this.director).runners.rows.has(id) || !!this.relays()?.getRelay(id);
+		const idsOf = (arg:ExprVal):string[] => (arg.kind === 'entity' ? [arg.value.id] : arg.kind === 'list' ? arg.value.flatMap(idsOf) : [personOf(runner.mind?.persona.names.resolve(textOf(arg)) ?? textOf(arg))]);
+		const heard = (args:ExprVal[]):boolean => {
+			const keys = args.map((arg) => ({ ids: idsOf(arg), isName: arg.kind !== 'string' || isName(idsOf(arg)[0]), words: wordsOf(textOf(arg)) }));
+			const ears = [runner.id, ...this.listeners().filter(([, owner]) => owner === runner).map(([id]) => id)];
+			return ears.some((id) => (this._heard.get(id) ?? []).some((line) => this.director.time - line.at <= HEARD_WINDOW
+				&& keys.every((key) => (key.isName ? key.ids.includes(line.speakerID) || key.ids.includes(line.via ?? '') : ` ${line.words} `.includes(` ${key.words} `)))));
+		};
+		return { functions: { heard: (args) => ({ kind: 'bool', value: heard(args) }) } };
 	}
 
 	/** The names a line uses when it is for `listener`: any character it listens through (`ours`), or its voice (`you`). */
@@ -734,11 +819,70 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		return uniqueNames(ids.flatMap((id) => [id, ...listenerNames(this.sense, id)]));
 	}
 
-	/** Tell `listener`'s mind a line its characters `knownBy` heard, kept by id as the library keeps it. */
-	private hear(listener:ArcRunner<TEntity>, knownBy:string[], speakerID:string, targets:string[], text:TextWithIDs, major:boolean, timestamp:number, turn?:HeldTurn):void {
+	/**
+	 * Tell `listener`'s mind a line its characters `knownBy` heard, kept by id as the library keeps it; one with a `key`
+	 * takes the place of a waiting one with the same key.
+	 */
+	private hear(listener:ArcRunner<TEntity>, knownBy:string[], speakerID:string, targets:string[], text:TextWithIDs, major:boolean, timestamp:number, turn?:HeldTurn, key?:string):void {
 		if (listener.mind) {
-			internalsOf(listener.mind).hold({ kind: 'HeardSpeech', text, who: [speakerID, ...targets], knownBy, tags: ['speech'], major, timestamp, remember: true, turn });
+			internalsOf(listener.mind).hold({ kind: 'HeardSpeech', text, who: [speakerID, ...targets], knownBy, tags: ['speech'], major, timestamp, remember: true, turn, ...key === undefined ? {} : { key } });
 		}
+	}
+
+	/** See {@link TalkFields.tellOver}. */
+	private tellOver(line:RelayedLine, hearers:readonly RelayHearer[], limit:number, utterance?:SpeechUtterance):string[] {
+		const { speakerID, spoken, said, timestamp, as, feeling } = line;
+		// A line said to a relay is to no one in particular at the far end.
+		const targets = line.targets.filter((id) => !this.relays()?.getRelay(id));
+		const how = defined({ as, feeling });
+		const book = this.attached ? internalsOf(this.director).runners.rows.get(speakerID)?.runner.mind?.persona.names : undefined;
+		const display = (id:string):string => book?.display(id) ?? id;
+		const told = utterance ?? { speakerID, text: showTextWithIDs(said, display), segments: () => textSegments(said, display), to: targets.length > 1 ? targets : targets[0], heardBy: line.heardBy, timestamp, ...how };
+		const acquaintance = this.attached ? this.director.getAcquaintance() : undefined;
+		const introduced = acquaintance ? internalsOf(acquaintance).introduced(speakerID, spoken, targets) : [];
+		// Who made it out where it was said is not told again; who heard it there muffled is told only a clearer line.
+		const skips = (id:string, clear:boolean):boolean => line.clearly.includes(id) || (!clear && line.heardBy.includes(id));
+		const skipsMind = (listener:ArcRunner<TEntity>, clear:boolean):boolean => line.heardBy.some((id) => this.listenerFor(id) === listener && skips(id, clear));
+		const clearly:string[] = [];
+		const reached = new Set<ArcRunner<TEntity>>();
+		for (const { listenerID: id, via, clear, over } of sortBy(hearers, (hearer) => Number(hearer.clear), 'desc')) {
+			if (id === speakerID || skips(id, clear)) {
+				continue;
+			}
+			if (clear) {
+				clearly.push(id);
+				this.keepHeard(id, { speakerID, words: wordsOf(spoken), at: timestamp, via });
+			}
+			if (this._onHeard.length > 0) {
+				this.tellHeard(id, { ...told, via }, said, spoken, clear, over);
+			}
+			const listener = this.listenerFor(id);
+			if (!listener || reached.has(listener) || saidBy(listener, speakerID) || skipsMind(listener, clear)) {
+				continue;
+			}
+			reached.add(listener);
+			const names = this.namesFor(listener);
+			const mentioned = speechMentionsName(spoken, names.ours);
+			const addressed = isNamed(targets, names.you);
+			const meant = addressed || mentioned || isNamed(targets, names.ours);
+			if (!meant && limit <= 0) {
+				continue;
+			}
+			const heard = this.saidTo(listener, said, book);
+			const text = heardLine(voiceOf(speakerID), heard, addressed, targets, clear, mentioned, this.mannerOf(how), over);
+			const knownBy = hearers.filter((other) => other.clear === clear && this.listenerFor(other.listenerID) === listener && !skips(other.listenerID, clear)).map((other) => other.listenerID);
+			const tells = this.place(speakerID, [id], () => clear, introduced);
+			this.hear(listener, knownBy, speakerID, targets, text, this.wakes(listener, meant, targets, clear, timestamp), timestamp, clear ? { speakerID, to: targets, text: heard, ...how, via } : undefined, meant ? undefined : this.overheardKey(listener, limit));
+			tells.forEach((tell) => tell());
+		}
+		return clearly;
+	}
+
+	/** The key of a relayed line not meant for `listener`'s mind: the newest `limit` of them wait for its next thought. */
+	private overheardKey(listener:ArcRunner<TEntity>, limit:number):string {
+		const n = this._overheard.get(listener) ?? 0;
+		this._overheard.set(listener, n + 1);
+		return `overheard ${n % limit}`;
 	}
 
 	/**
@@ -748,14 +892,17 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 	private hearers(speakerID:string, targets:string[], as?:SayTone):string[] {
 		const nearby = targets.length > 0 && targets.every((id) => this.bodiless(id)) ? [] : this.nearby(speakerID);
 		const allow = this.sense.hears;
-		return [...nearby, ...targets.filter((name) => !nearby.includes(name))]
+		// One it is said to over a relay alone hears it there, not here.
+		return [...nearby, ...targets.filter((name) => !nearby.includes(name) && this.inRangeHere(speakerID, name))]
 			.filter((id) => (!allow || allow(speakerID, id)) && (id === speakerID || this.heardAs(speakerID, id, as) !== undefined));
 	}
 
-	/** Whom a line is to (everyone who heard it, when to no one) and its speaker turn to each other; others who heard it, to the speaker. */
-	private attend({ speakerID, to, heardBy }:SpeechUtterance):void {
-		const targets = addressees(to);
-		for (const id of targets.length > 0 ? targets : heardBy) {
+	/**
+	 * Whom a line is to (everyone who heard it, when to no one) and its speaker turn to each other, but one it reaches only
+	 * over a relay; others who heard it, to the speaker.
+	 */
+	private attend(speakerID:string, targets:readonly string[], heardBy:readonly string[]):void {
+		for (const id of targets.length > 0 ? targets.filter((target) => this.inRangeHere(speakerID, target)) : heardBy) {
 			this.oneWay(speakerID, id);
 			this.oneWay(id, speakerID);
 		}
@@ -909,24 +1056,45 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		const names = [...known.map((id, i) => {
 			const blocked = ways?.[i];
 			const marks = [
-				!this.clear(voiceID, id) && 'too far to make out your words',
+				!this.clearHere(voiceID, id) && 'too far to make out your words',
 				blocked !== undefined && (blocked ? `unreachable, blocked on the way: ${shown(mind, blocked)}` : 'unreachable'),
 			].filter(Boolean);
 			return marks.length > 0 ? `${this.nameIn(mind, id)} (${marks.join('; ')})` : this.nameIn(mind, id);
 		}), ...strangers];
 		// Where the world can tell whether there is a way, say(to) walks up to them first.
 		const walks = ways !== undefined;
+		const over = this.overText(mind);
 		if (mind.compact) {
 			// Only what this host does differently: say(to) cannot walk up to anyone.
 			const range = names.length > 0 ? `In talking range: ${names.join(', ')}.` : 'No one in talking range.';
-			return walks ? range : `${range} say(to) only those names.`;
+			return compact([range, walks ? undefined : 'say(to) only those names.', over]).join(' ');
 		}
 		if (names.length === 0) {
-			return walks ? 'No one in talking range. say(to) walks up to them first.' : 'No one in talking range. say(to) will fail until you are closer.';
+			return compact([walks ? 'No one in talking range. say(to) walks up to them first.' : 'No one in talking range. say(to) will fail until you are closer.', over]).join(' ');
 		}
-		return walks
+		return compact([walks
 			? `In talking range: ${names.join(', ')}. say(to) walks up to them first. Far-off speech is muffled.`
-			: `In talking range: ${names.join(', ')}. say(to) only those names; get closer to anyone else first. Far-off speech is muffled.`;
+			: `In talking range: ${names.join(', ')}. say(to) only those names; get closer to anyone else first. Far-off speech is muffled.`, over]).join(' ');
+	}
+
+	/**
+	 * A sentence for each relay that takes in `mind`'s voice here or that it heard anyone over: how a line goes over it, and
+	 * whom it heard on it (never who else listens), the last {@link HEARD_ON}: `Charm1 is open: all you say here goes over it,
+	 * so say(to=Kell) needs no walk. Heard on it: Kell.` None when there are none.
+	 */
+	private overText(mind:Mind<TEntity>):string | undefined {
+		const relays = this.relays();
+		return (relays ? internalsOf(relays).relaysOf(mind.thinkThread()) : []).map(({ via, ids, takesIn, isPushToTalk }) => {
+			const names = ids.slice(-HEARD_ON).map((id) => this.nameIn(mind, id));
+			const relay = mind.nameOf(via);
+			const heard = names.length > 0 ? ` Heard on it: ${names.join(', ')}.` : '';
+			const last = names.at(-1);
+			return (!takesIn
+				? `${relay}: say(to=${relay}) walks up to it first.`
+				: isPushToTalk
+					? `${relay} is push-to-talk: only say(to=${relay})${last ? ` or say(to=${last})` : ''} goes over it.`
+					: `${relay} is open: all you say here goes over it${last ? `, so say(to=${last}) needs no walk` : ''}.`) + heard;
+		}).join(' ') || undefined;
 	}
 
 	/** Why the arc's first step would fail again: the same verb toward someone it found no way to, asked of the live world, so a lowered bridge lets it through. */

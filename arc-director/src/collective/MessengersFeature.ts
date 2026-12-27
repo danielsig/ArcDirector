@@ -158,7 +158,9 @@ export class MessengersFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (free.length === 0) {
 			return { status: 'failed', verb: order.verb, reason: (show) => `${troops.map((c) => show(c.id)).join(', ')} ${troops.length === 1 ? 'is' : 'are'} carrying orders` };
 		}
-		const [inReach, far] = partition(free, (c) => this.reaches(voice, c.id));
+		// Into a relay, an order goes to whoever its giver heard on it, and lands only where it truly carries.
+		const relays = this.director.getRelays();
+		const [inReach, far] = partition(free, (c) => this.reaches(voice, c.id) || (!!relays && internalsOf(relays).relayFor(voice.id, c.id) !== undefined));
 		const sent = new Map<string, string[]>();
 		const unreached:string[] = [];
 		for (const to of far) {
@@ -171,11 +173,12 @@ export class MessengersFeature<TEntity = unknown> extends Feature<TEntity> {
 		}
 		// A messenger is sent, not ordered.
 		const near = inReach.filter((c) => !sent.has(c.id));
+		const landed = near.filter((c) => this.reaches(voice, c.id));
 		const given = this.director.time;
 		const notes:(NamingText | undefined)[] = [];
-		if (near.length > 0) {
-			this.hear(near.map((c) => c.id), authority.id, given);
-			notes.push(this.landOrder(authority, order, near).reason);
+		if (landed.length > 0) {
+			this.hear(landed.map((c) => c.id), authority.id, given);
+			notes.push(this.landOrder(authority, order, landed).reason);
 		}
 		for (const [carrier, to] of sent) {
 			this.send({ authority: authority.id, by: voice.id, carrier, left: to, order: order.verb === 'tell' ? { verb: 'tell', words: namedText(order.text) } : order, given });

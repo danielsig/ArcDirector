@@ -128,8 +128,8 @@ export interface MindEvent {
 /** A {@link MindEvent} as a mind holds it: its text by id, whom it is about, and who perceived it. */
 export type HeldEvent = Omit<MindEvent, 'text' | 'turn' | 'knownBy'> & { text:TextWithIDs; who:string[]; knownBy:string[]; turn?:HeldTurn };
 
-/** How a line was said, which each feature words its own way (`Feature.manner`): its tone and its speaker's feeling. */
-export type Manner = Pick<ConversationTurn, 'as' | 'feeling'>;
+/** How a line was said, which each feature words its own way (`Feature.manner`): its tone, its speaker's feeling, the relay it came over. */
+export type Manner = Pick<ConversationTurn, 'as' | 'feeling' | 'via'>;
 
 /** A {@link ConversationTurn} as a host writes one: what was said may name others by id. */
 export type TurnDraft = Omit<ConversationTurn, 'text' | 'segments'> & { text:NamingText };
@@ -157,6 +157,8 @@ export interface ConversationTurn {
 	as?:SayTone;
 	/** The feeling its speaker showed as it was said (`withFeelings`). */
 	feeling?:Feeling;
+	/** The relay it came over to this listener, by id (`addRelays`); none where it was heard as it was said. */
+	via?:string;
 };
 
 /**

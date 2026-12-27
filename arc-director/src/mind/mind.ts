@@ -45,7 +45,7 @@ import { Language } from './language.js';
 import { MindMemory, takeOut, type KeptLineJSON, type Sighted } from './MindMemory.js';
 import { showInPerson } from '../character/person.js';
 import { URGENT, type ModelChat, type ModelRun } from '../director/ModelSlots.js';
-import { mapValues, minBy, partition, uniq } from '../utils/collections.js';
+import { compact, mapValues, minBy, partition, uniq } from '../utils/collections.js';
 
 /**
  * How a mind thinks, and what its prompt tells it. One layer of them: a mind reads each setting from its own (its
@@ -422,6 +422,8 @@ export type MindDeps<TEntity = unknown> = {
 	isInWorld?:(id:string)=>boolean;
 	/** Whether its world says who owns what (`WorldTransfers.getOwner`), so its watches read `owner` and `owns`. Omit when it never does. */
 	canReadOwners?:()=>boolean;
+	/** Whether its director has talk, so its watches read `heard`. Omit when it never does. */
+	canReadHeard?:()=>boolean;
 	/** Its director's features, read live: what each puts in its prompt, and the tools each gives it. */
 	features?:readonly Feature<TEntity>[];
 	/** The game's own rules for it (`withRules`), read as it thinks. */
@@ -664,7 +666,7 @@ export class Mind<TEntity = unknown> {
 		this.settings = { ...settings };
 		this.memory = new MindMemory(this, { events: () => this._pendingEvents, isSelf: (id) => this.isSelf(id), ownKnowers: () => this.ownKnowers(), group: () => this.group(), controls: (id) => this.controls(id), embed: () => this._deps.embed, vectors: () => this._deps.vectors?.() ?? new Map(), moodOf: (id) => this._deps.moodOf?.(id), stir: (id, levels) => this._deps.stir?.(id, levels),
 			hasFallen: (id) => this._deps.hasFallen?.(id) ?? false,
-			manner: (turn) => (this._deps.features ?? []).map((feature) => feature.manner(turn)).filter(Boolean).join(' ') });
+			manner: (turn) => compact((this._deps.features ?? []).map((feature) => feature.manner(turn))).map((words) => showNamingText(words, (id) => this.nameOf(id))).filter(Boolean).join(' ') });
 		hand(this, {
 			attach: (owner, deps) => {
 				this._owner = owner;
@@ -1439,6 +1441,7 @@ export class Mind<TEntity = unknown> {
 		const system = stablePrefix(this.voice.id, this.voice.persona.identity, this.owner.activeVerbs(), {
 			includeWatches: true,
 			canReadOwners: this._deps.canReadOwners?.() ?? false,
+			canReadHeard: this._deps.canReadHeard?.() ?? false,
 			omitArc: true,
 			systemNote: this.setting('systemNote'),
 			style: this.thinksWith.promptStyle,
@@ -1772,6 +1775,7 @@ export class Mind<TEntity = unknown> {
 			watchesWritable: verbs.has('watch'),
 			canObserve: toolNames.includes('observe'),
 			canReadOwners: this._deps.canReadOwners?.() ?? false,
+			canReadHeard: this._deps.canReadHeard?.() ?? false,
 			canSeeMap: toolNames.includes('see_map'),
 			// A feature that has `recall` search more than memory says so (`Feature.recallDescription`).
 			canRecallKnowledge: toolNames.includes('recall') && (this._deps.features ?? []).some((feature) => feature.recallDescription(this) !== undefined),

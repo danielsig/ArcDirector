@@ -1211,6 +1211,27 @@ describe('laws with an exit', () => {
 		second.dispose();
 	});
 
+	it("a unit's program saved while its collective's law runs over it loads back", async () => {
+		const calls:RunnerCall<Body, Character<Body>>[] = [];
+		const hold = (call:RunnerCall<Body, Character<Body>>):boolean => ['Mill', 'Keep'].includes(call.args.target as string);
+		const first = await hiveOf({ calls, hold });
+		const mira = first.character('Mira')!;
+		void mira.enact(parseArc('go_to(Mill) ; say("done")', mira.verbs));
+		await waitFor(() => calls.some((call) => call.args.target === 'Mill'));
+		first.collective('Hive')!.addLaw({ name: 'alarm', who: 'units.filter(u => u.id == "Mira")', watch: '1 > 0', arc: 'go_to(Keep)' });
+		first.tick(1);
+		await waitFor(() => calls.some((call) => call.args.target === 'Keep'));
+		const saved = JSON.parse(JSON.stringify(first.toJSON()));
+		first.dispose();
+		const again:RunnerCall<Body, Character<Body>>[] = [];
+		const second = await hiveOf({ calls: again, hold });
+		second.load(saved);
+		second.tick(1);
+		await waitFor(() => again.some((call) => call.args.target === 'Keep'));
+		assert.ok(second.character('Mira')!.programState()?.running, 'its program is under way again');
+		second.dispose();
+	});
+
 	it('a law written by a mind\'s Arc takes times and until', async () => {
 		const director = await hiveOf();
 		const hive = director.collective('Hive')!;

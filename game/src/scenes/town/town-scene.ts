@@ -14,6 +14,7 @@ import { MORRIGAN, VALERIUS, type PartyHero } from '../party-heroes';
 import { STAFF, SWORD, SWORD_KEYS, type Scene, type SceneCharacter } from '../scene';
 import { addTownsfolk, isEvening, TOWN_VERBS, TOWNSFOLK_CHARACTERS } from './town-hive';
 import { addTownControls } from './town-controls';
+import { addTownRelays } from './town-relays';
 import { TOWN_KNOWLEDGE } from './town-knowledge';
 import { TOWN_CHUNKS } from './town-map';
 import { GUARD, STRIKE, tickWolves, wolfPackDial, WOLVES } from './town-wolves';
@@ -130,7 +131,7 @@ export const TOWN:Scene = {
 	keys: [{ key: 'Tab', action: 'Switch Hero' }, ...SWORD_KEYS],
 	ambient: 'A river town.',
 	brief: `Brackenford, a river town at sunset. You play Valerius the knight or Morrigan the witch, who walked into town together; Tab hands you to the other, who thinks for themselves while you play the one. The bridge crosses the river onto the cobbled square, with its stalls and tall houses; the cottages lie across the river inside the palisade, and past the town's east edge are the wilds, where ore, wood and clay are got with the tools the smith and the sawyer sell. Whoever either hero speaks to answers for themselves; the gamemaster hears only what is said to it by name.`,
-	direct: (host, director) => addTownsfolk(addTownControls(director)
+	direct: (host, director) => addTownsfolk(addTownRelays(host, addTownControls(director))
 		.withRPG({ ...BODY_VERBS, ...restVerbs(host), ...fightVerbs(host) })
 		.withVerbs((v) => addHomeVerbs(v, host).addStockGamemaster())
 		.withDefaultKit({ verbs: TOWN_VERBS })
@@ -148,8 +149,9 @@ export const TOWN:Scene = {
 		// The watch stays on her feet.
 		.configureFeature(SitDownFeature, () => new SitDownFeature(host), (sitting) => sitting.configure({ when: (call) => isAtLeisure(host, call) && !ON_WATCH.includes(call.runner.id) }))
 		// Whoever a hero speaks to, trades with, gives to, uses something on or strikes answers with a mind of its own,
-		// still one of its collective, until 30 s pass with none of that. It answers at once, its goals as they are.
-		.withOwnMind({ on: HEEDED_BY, when: ({ by }) => HERO_IDS.includes(by.id), mind: { skipStrategic: true }, quiet: 30 }))
+		// still one of its collective, until 30 s pass with none of that. It answers at once, its goals as they are. Six
+		// at most think for themselves at once, the watch's wolf law too: the rest wait.
+		.withOwnMind({ on: HEEDED_BY, when: ({ by }) => HERO_IDS.includes(by.id), mind: { skipStrategic: true }, quiet: 30, most: 6 }))
 		// Empty until a hero goes into the Wilds.
 		.addCollective('Wolves', WOLVES)
 		.addGamemaster('Gamemaster', GAMEMASTER),

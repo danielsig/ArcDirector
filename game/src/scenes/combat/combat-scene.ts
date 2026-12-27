@@ -71,7 +71,8 @@ function roleKit(...verbs:string[]):Kit {
 const ROLE_KITS = {
 	Knight: roleKit('cleave', 'stab', 'block', 'protect'),
 	Blade: roleKit('stab', 'slice', 'block', 'protect'),
-	Archer: roleKit('shoot'),
+	// The scout: its commander may have it think for itself a while (`withOwnMind`).
+	Archer: roleKit('shoot', 'think_for_yourself'),
 	Witch: roleKit('hex'),
 };
 
@@ -141,7 +142,7 @@ const FIGHT_DOCTRINE = [
 	'Your units never move on the enemy or attack unless you order it: on their own they only stand, block, and keep the back line back. Order all four units to attack at once, and keep them attacking: all on their Healer or their weakest, or a Knight to protect a hurt ally. attack is each unit\'s own blow (Knight cleave, Blade stab, Archer shoot, Witch hex), so one command(who=units) orders the whole squad; split them only where their programs differ. You already heal and keep back by your own laws.',
 	'Always read the roster: order a unit that is idle or keeps failing, and leave one that works, never re-issuing it. Give a program as loop { choose(…) { … } } like the Example, so it runs until the enemy is gone; a fast model re-picks each swing from live hp and distance. In a choice, give the whole list as the target, like attack(others.filter("enemy")), and say in the goal whom first: the fast model picks whom.',
 	'Be relentlessly aggressive and play ahead, never behind: give each unit a state machine. Its command is what it does now; add a law for its next likely turn, before it happens: an enemy falls (count(others.filter("enemy")) drops), one of yours falls (count(allUnits) drops), or two or more enemies are hurt (finish the weakest first). Laws fire on their own; once a law\'s turn has come, unlaw it and lay the next.',
-	'Inside an issued arc, me is that unit, never you. Units have only attack and their own attacks, block and protect (Knight and Blade), go_to, loop and choose: never command wait or flee.',
+	'Inside an issued arc, me is that unit, never you. Units have only attack and their own attacks, block and protect (Knight and Blade), go_to, loop and choose, and your Archer think_for_yourself: never command wait or flee.',
 	'Arrows and smite need a clear shot; hex and heal are weaker through cover. A unit with no shot: go_to an ally who has one.',
 	`Knight and Blade block only as one choice beside others, for an enemy within ${BLOCK.near}m; block has a cooldown, so never loop it alone.`,
 ].join(' ');
@@ -459,6 +460,8 @@ If a captain dies, someone else in the squad takes over. It ends when one squad 
 			arcExample: FIGHT_EXAMPLE,
 		})
 		.withChoose({ sortBy: focusFirst(host) })
+		// A scout told to think for itself does so on the parties' quick model, two at most at once.
+		.withOwnMind({ mind: { model: 'quick' }, most: 2 })
 		// Characters run the programs their commander issues them: their role's attack among them.
 		.withDefaultKit({ verbs: [...FIGHT.verbs, 'protect', 'block', ...Object.keys(ATTACKS)], tools: [] })
 		.addCollective(DAWN.id, DAWN.spec)

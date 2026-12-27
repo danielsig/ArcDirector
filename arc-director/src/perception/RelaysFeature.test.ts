@@ -1,0 +1,227 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { showNamingText } from '../character/text-with-ids.js';
+import { ArcDirector } from '../director/ArcDirector.js';
+import '../director/shortcuts.js';
+import { internalsOf } from '../internals.js';
+import type { SpeechUtterance } from '../mind/talk.js';
+import { Axes } from '../world/axes.js';
+import type { HostWorld, Vec } from '../world/world-types.js';
+import { OPEN_WORLD } from '../testing/open-world.js';
+import { makesOut, makesOutHere } from './earshot.js';
+import type { RelaySpec } from './RelaysFeature.js';
+
+/** Who holds each charm, changed as a test hands one on. */
+type Hands = { [charm:string]:string | undefined };
+
+/**
+ * Bram and Dawn stand together at the bridge, Kell alone at the tower: each charm is a handset on the feed `watch`, Bram
+ * holding Charm1 and Kell Charm2, and each has heard the other over it unless `met` is off. `extra` changes or adds relays.
+ */
+async function watch(extra:{ readonly [id:string]:Partial<RelaySpec> } = {}, hands:Hands = { Charm1: 'Bram', Charm2: 'Kell' }, met = true) {
+	const near = new Set(['Bram:Dawn', 'Dawn:Bram']);
+	const turned:string[] = [];
+	const heard:[string, Omit<SpeechUtterance, 'heardBy'> & { clarity:string }][] = [];
+	const charm = (id:string):RelaySpec => ({ on: () => hands[id], feed: 'watch', hears: 0, plays: 0 });
+	const relays:{ [id:string]:RelaySpec } = { Charm1: charm('Charm1'), Charm2: charm('Charm2') };
+	for (const [id, spec] of Object.entries(extra)) {
+		relays[id] = { ...relays[id] ?? charm(id), ...spec } as RelaySpec;
+	}
+	const director = await new ArcDirector<string>()
+		.withMind({ arcFormat: 'text' })
+		.withWorld({ find: (id) => id })
+		.addFake()
+		.withVerbs((v) => v.addStock())
+		.withDefaultKit({ verbs: ['say', 'wait'] })
+		.withTalk({
+			inRange: (a, b) => near.has(`${a}:${b}`),
+			others: (id) => ['Bram', 'Dawn', 'Kell'].filter((other) => other !== id),
+			face: (who, toward) => turned.push(`${who}>${toward}`),
+			onHeard: (id, line) => heard.push([id, line]),
+		})
+		.addRelays(relays)
+		.addCharacter('Bram', { mind: {} })
+		.addCharacter('Dawn', { mind: {} })
+		.addCharacter('Kell', { mind: {} })
+		.connect();
+	director.getRelays()!.load(met ? { heard: { Bram: { Kell: 'Charm1' }, Kell: { Bram: 'Charm2' } } } : {});
+	const mind = (id:string) => director.character(id)!.mind!;
+	const said = (id:string):string[] => {
+		internalsOf(mind(id).memory).absorb();
+		return mind(id).memory.talkedOf();
+	};
+	return { director, turned, heard, hands, mind, said, talk: director.getTalk()! };
+}
+
+describe('RelaysFeature', () => {
+	it('tells a line said into a handset to whoever holds another on its feed, over the one they hold', async () => {
+		const { director, talk, said, mind } = await watch();
+		assert.equal(talk.say('Kell', 'Wolves at the ford.', 'Bram', 1).status, 'ok');
+		assert.deepEqual(said('Bram'), ['Kell (over Charm1, to you): Wolves at the ford.']);
+		assert.equal(mind('Bram').hasHeard(), true, 'a line to it wakes it');
+		assert.deepEqual(said('Dawn'), [], 'no one beside the listener hears a handset');
+		director.dispose();
+	});
+
+	it('says a line to one it heard over a relay into that relay, from where it stands, and no one turns', async () => {
+		const { director, talk, turned } = await watch();
+		assert.equal(talk.canSay('Kell', 'Bram').ok, true);
+		assert.equal(talk.whereToSay('Kell', 'Bram'), 'Charm2');
+		assert.equal(talk.clear('Kell', 'Charm2'), true, 'so its say walks nowhere first');
+		assert.deepEqual(talk.say('Kell', 'Hold the bridge.', 'Bram', 1).heard, ['Bram']);
+		assert.deepEqual(turned, []);
+		assert.equal(talk.canSay('Kell', 'Dawn').ok, false, 'one it never heard over a relay is out of earshot');
+		assert.equal(talk.whereToSay('Bram', 'Dawn'), 'Dawn', 'one in talking range is spoken to where they stand');
+		director.dispose();
+	});
+
+	it('keeps saying a line to whom it heard on a relay whoever holds its far end now, and the line goes to them', async () => {
+		const { director, talk, hands, said } = await watch();
+		hands.Charm1 = 'Dawn';
+		assert.equal(talk.whereToSay('Kell', 'Bram'), 'Charm2', 'it never walks off to Bram');
+		assert.deepEqual(talk.say('Kell', 'Report.', 'Bram', 1).heard, ['Dawn']);
+		assert.deepEqual(said('Dawn'), ['Kell (over Charm1, to Bram): Report.']);
+		assert.match(String(talk.earshot(undefined, director.character('Kell')!.mind!)), /Heard on it: Bram.$/);
+		hands.Charm1 = undefined;
+		assert.deepEqual(talk.say('Kell', 'Anyone?', 'Bram', 2).heard, [], 'put down, it reaches no one');
+		director.dispose();
+		const off = await watch({ Charm1: { feed: () => undefined } });
+		assert.deepEqual(off.talk.say('Kell', 'Anyone?', 'Bram', 1).heard, []);
+		off.director.dispose();
+	});
+
+	it('muffles a line over a relay with poor clarity and tells no one to get closer; clarity 0 carries nothing', async () => {
+		const { director, talk } = await watch({ Charm1: { clarity: () => 0.5 } });
+		const bram = director.character('Bram')!.mind!;
+		talk.say('Kell', 'Wolves at the ford.', 'Bram', 1);
+		const [event] = bram.events();
+		assert.match(event.text, /^Kell is speaking to you over Charm1, but you only catch: "Wo———— at t—— f———\."\.$/);
+		assert.equal(bram.hasHeard(), true, 'it may ask again');
+		director.dispose();
+		const jammed = await watch({ Charm1: { clarity: () => 0 } });
+		assert.deepEqual(jammed.talk.say('Kell', 'Wolves at the ford.', 'Bram', 1).heard, []);
+		jammed.director.dispose();
+	});
+
+	it('tells a line that lags once its delay is up, and keeps it in a save meanwhile', async () => {
+		const { director, talk, said } = await watch({ Charm1: { delay: 2 } });
+		talk.say('Kell', 'Wolves at the ford.', 'Bram', director.time);
+		assert.deepEqual(said('Bram'), []);
+		const save = JSON.parse(JSON.stringify(director.getRelays()!.toJSON()));
+		director.tick(1);
+		assert.deepEqual(said('Bram'), []);
+		director.tick(1.5);
+		assert.deepEqual(said('Bram'), ['Kell (over Charm1, to you): Wolves at the ford.']);
+		const loaded = await watch({ Charm1: { delay: 2 } });
+		loaded.director.getRelays()!.load(save);
+		loaded.director.tick(3);
+		assert.deepEqual(loaded.said('Bram'), ['Kell (over Charm1, to you): Wolves at the ford.']);
+		director.dispose();
+		loaded.director.dispose();
+	});
+
+	it('never wakes a mind for a line meant for someone else, and keeps only the newest of them for its next thought', async () => {
+		const { director, talk, mind } = await watch({ Charm3: { on: () => 'Dawn' } });
+		director.withRelays({ limit: 2 });
+		for (const [i, line] of ['One wolf.', 'Two wolves.', 'Three wolves.'].entries()) {
+			talk.say('Kell', line, 'Bram', i);
+		}
+		const dawn = mind('Dawn');
+		assert.equal(dawn.hasHeard(), false);
+		assert.deepEqual(dawn.events().map((event) => event.text), ['Kell says to Bram over Charm3: "Two wolves."', 'Kell says to Bram over Charm3: "Three wolves."']);
+		director.dispose();
+	});
+
+	it('wakes a mind for a line to no one as a line in the room does, at most once a cooldown, one said to the relay too', async () => {
+		const { director, talk, mind } = await watch({}, undefined, false);
+		const said = (text:string, to:string | undefined, at:number) => {
+			talk.say('Kell', text, to, at);
+			return mind('Bram').events().map(({ text, major }) => [text, major]).at(-1);
+		};
+		assert.deepEqual(said('Anyone there?', 'Charm2', 1), ['Kell says over Charm1: "Anyone there?"', true]);
+		assert.equal(said('Hello?', undefined, 2)?.[1], false, 'not again within the cooldown');
+		assert.equal(said('Hello again?', undefined, 30)?.[1], true);
+		director.dispose();
+	});
+
+	it('tells a line once, by the clearest way, and not over a relay to one who made it out where it was said', async () => {
+		const { director, talk, mind } = await watch({ Charm3: { on: () => 'Dawn' } });
+		talk.say('Bram', 'Hold the gate.', 'Dawn', 1);
+		assert.deepEqual(mind('Dawn').events().map((event) => event.text), ['Bram says to you: "Hold the gate."']);
+		director.dispose();
+	});
+
+	it('tells a mind in earshot how a line goes over each relay, and whom it heard on it', async () => {
+		const { director, talk, mind, hands } = await watch({ Charm2: { isPushToTalk: true } }, undefined, false);
+		const earshot = (id:string):string => String(talk.earshot(undefined, mind(id)));
+		assert.match(earshot('Bram'), /In talking range: Dawn\..* Charm1 is open: all you say here goes over it\.$/, 'it never learns who else listens');
+		talk.say('Kell', 'Anyone?', 'Charm2', 1);
+		assert.match(earshot('Bram'), / Charm1 is open: all you say here goes over it, so say\(to=Kell\) needs no walk\. Heard on it: Kell\.$/);
+		assert.match(earshot('Kell'), / Charm2 is push-to-talk: only say\(to=Charm2\) goes over it\.$/);
+		talk.say('Bram', 'Wolves at the ford.', undefined, 1);
+		assert.match(earshot('Kell'), / Charm2 is push-to-talk: only say\(to=Charm2\) or say\(to=Bram\) goes over it\. Heard on it: Bram\.$/);
+		hands.Charm2 = undefined;
+		assert.match(earshot('Kell'), / Charm2: say\(to=Charm2\) walks up to it first\. Heard on it: Bram\.$/);
+		director.dispose();
+	});
+
+	it('takes a line into a push-to-talk relay only when it is said to the relay or to one heard on it', async () => {
+		const { director, talk } = await watch({ Charm2: { isPushToTalk: true } });
+		assert.deepEqual(talk.say('Kell', 'Cold tonight.', undefined, 1).heard, []);
+		assert.deepEqual(talk.say('Kell', 'Wolves, Bram.', 'Bram', 2).heard, ['Bram']);
+		assert.deepEqual(talk.say('Kell', 'Wolves, all.', 'Charm2', 3).heard, ['Bram']);
+		director.dispose();
+	});
+
+	it('makes out a line over a relay only where its mic and the far relay carry the words, by hearing', () => {
+		const points:{ [id:string]:Vec } = { Mic: [0, 0], Horn: [100, 0], Wynne: [3, 0], Kell: [106, 0] };
+		const world:HostWorld<string> = { ...OPEN_WORLD, find: (id) => (points[id] ? id : undefined), geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[id] }) } };
+		const relays = new ArcDirector<string>().withWorld(world).withHearing({}).withTalk({ inRange: () => false, others: () => Object.keys(points) })
+			.addRelays({ Mic: { feed: 'f', hears: 8 }, Horn: { feed: 'f', plays: 16 } }).getRelays()!;
+		assert.equal(relays.carries('Wynne', 'Kell'), 'words');
+		points.Wynne = [6, 0];
+		assert.equal(relays.carries('Wynne', 'Kell'), 'muffled', 'past about half the mic\'s reach');
+		points.Wynne = [3, 0];
+		points.Kell = [112, 0];
+		assert.equal(relays.carries('Wynne', 'Kell'), 'muffled', 'past about half the far relay\'s');
+		points.Wynne = [9, 0];
+		assert.equal(relays.carries('Wynne', 'Kell'), undefined, 'out of the mic\'s reach');
+	});
+
+	it('answers heard(...) for a line made out just now: by who said it, the relay it came over, and its words', async () => {
+		const { director, talk } = await watch();
+		talk.say('Kell', 'Wolves at the ford!', 'Bram', director.time);
+		for (const [watch, is] of [['heard(Kell)', true], ['heard(Charm1, "wolves")', true], ['heard(Kell, "the ford")', true], ['heard("bears")', false], ['heard(Dawn)', false]] as const) {
+			assert.equal(director.isMet('Bram', watch), is, watch);
+		}
+		director.tick(3);
+		assert.equal(director.isMet('Bram', 'heard(Kell)'), false, 'only for a moment');
+		director.dispose();
+	});
+
+	it('hands the game each line a character heard over a relay, with the relay it came over', async () => {
+		const { director, talk, heard } = await watch();
+		talk.say('Kell', 'Wolves at the ford.', 'Bram', 1);
+		const [id, line] = heard.find(([listener]) => listener === 'Bram')!;
+		assert.equal(id, 'Bram');
+		assert.equal(line.via, 'Charm1');
+		assert.equal(line.text, 'Kell says to you over Charm 1: "Wolves at the ford."', 'in its names, as a screen shows them');
+		director.dispose();
+	});
+
+	it('counts a relay for whether one makes out another\'s words, but not for what is done face to face', async () => {
+		const { director } = await watch();
+		assert.equal(makesOut(director, 'Kell', 'Bram'), true);
+		assert.equal(makesOutHere(director, 'Kell', 'Bram'), false);
+		assert.equal(director.offers.canOffer('Kell', 'Bram'), false, 'no deal is struck over a relay');
+		director.dispose();
+	});
+
+	it('tells what came over a relay in its own words where the game gives them', async () => {
+		const { director, talk, said } = await watch({ Charm1: { told: 'in the watch\'s charm' } });
+		talk.say('Kell', 'All quiet.', 'Bram', 1);
+		assert.deepEqual(said('Bram'), ['Kell (in the watch\'s charm, to you): All quiet.']);
+		assert.equal(showNamingText(director.getRelays()!.manner({ via: 'Charm2' }) ?? ''), 'over Charm2');
+		director.dispose();
+	});
+});
