@@ -10,6 +10,7 @@ import type { HostWorld, Vec } from '../world/world-types.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
 import { makesOut, makesOutHere } from './earshot.js';
 import type { RelaySpec } from './RelaysFeature.js';
+import { transcriptOf, type CueKind } from './recordings.js';
 
 /** Who holds each charm, changed as a test hands one on. */
 type Hands = { [charm:string]:string | undefined };
@@ -288,5 +289,78 @@ describe('RelaysFeature', () => {
 		director.tick(1);
 		assert.doesNotMatch(senses('Aldous'), /screens/, 'static shows nothing');
 		director.dispose();
+	});
+
+	it('keeps the lines a relay that keeps takes in, those of its last keeps seconds', async () => {
+		const { director, talk } = await watch({ Charm2: { keeps: 10 } });
+		const relays = director.getRelays()!;
+		talk.say('Kell', 'Wolves at the ford.', 'Bram', director.time);
+		director.tick(4);
+		talk.say('Kell', 'Two of them.', undefined, director.time);
+		assert.deepEqual(relays.recordingOf('Charm2')!.cues.map(({ kind, start, who, to, text }) => [kind, start, who, to, text]), [['said', 0, 'Kell', ['Bram'], ['Wolves at the ford.']], ['said', 4, 'Kell', undefined, ['Two of them.']]]);
+		assert.equal(relays.recordingOf('Charm1'), undefined, 'one with no keeps keeps nothing');
+		director.tick(8);
+		talk.say('Kell', 'Gone.', undefined, director.time);
+		assert.deepEqual(relays.recordingOf('Charm2')!.cues.map((cue) => cue.text[0]), ['Two of them.', 'Gone.']);
+		director.dispose();
+	});
+
+	it('plays a recording at its pace through the relays on its feed, told as past and never as said to anyone now', async () => {
+		const { director, mind } = await watch();
+		director.getRelays()!.play('Charm2', { id: 'Scribe', startTimestamp: -7200, cues: [
+			{ kind: 'said' as CueKind, start: 0, end: 0, who: 'Kell', to: ['Bram'], text: ['The toll is doubled.'] },
+			{ kind: 'said' as CueKind, start: 10, end: 10, who: 'Dawn', text: ['No, it is not.'] },
+		] }, 2);
+		director.tick(1);
+		const bram = mind('Bram');
+		assert.deepEqual(bram.events().map((event) => event.text), ['A recording from Scribe made 2 hours ago, over Charm1: Kell, to you: "The toll is doubled."']);
+		assert.equal(bram.hasHeard(), false, 'no mind answers a recording');
+		assert.deepEqual(mind('Dawn').events(), [], 'only those who hear a relay on its feed');
+		director.tick(4.5);
+		assert.equal(bram.events().length, 2, 'its second line five seconds on, at twice its pace');
+		director.dispose();
+	});
+
+	it('keeps footage: whom an eye that keeps sees, a cue each from when it came into view to when it was last seen, and events about them', async () => {
+		const points:{ [id:string]:Vec } = { Raven: [0, 0], Kell: [4, 0], Aldous: [50, 0] };
+		const director = await new ArcDirector<string>()
+			.withMind({ arcFormat: 'text' })
+			.addFake()
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit({ verbs: ['say', 'wait'] })
+			.withWorld({ ...OPEN_WORLD, find: (id) => (points[id] ? id : undefined), getThings: () => Object.keys(points), getTags: (id) => (id === 'Kell' ? ['character'] : []), geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[id] }) } })
+			.withSight({ look: (id) => ({ self: { id, point: points[id] }, objects: Object.keys(points).filter((o) => o !== id).map((o) => ({ id: o, point: points[o], tags: o === 'Kell' ? ['character'] : [] })) }) })
+			.withTalk({ inRange: () => false, others: () => Object.keys(points) })
+			.addRelays({ Raven: { feed: 'ford', sees: 20, keeps: Infinity } })
+			.addCharacter('Aldous', { mind: {} })
+			.connect();
+		for (const at of [1, 2, 3, 4, 5]) {
+			points.Kell = at < 4 ? [4, 0] : [90, 0];
+			director.tick(1);
+			if (at === 2) {
+				director.pushEvent({ kind: 'Theft', text: (who) => `${who('Kell')} stole a loaf`, who: ['Kell'] });
+			}
+		}
+		const cues = director.getRelays()!.recordingOf('Raven')!.cues;
+		assert.deepEqual(cues.map(({ kind, start, end, who }) => [kind, start, end, who]), [['seen', 0, 2, 'Kell'], ['event', 1, 1, undefined]], 'Aldous, past its sees, is never in it');
+		assert.equal(showNamingText(transcriptOf(director.getRelays()!.recordingOf('Raven')!)), '0:00 Kell in view until 0:02\n0:01 Kell stole a loaf');
+		director.dispose();
+	});
+
+	it('keeps its recordings and what it plays in a save', async () => {
+		const { director, talk, mind } = await watch({ Charm2: { keeps: 60 } });
+		talk.say('Kell', 'Wolves at the ford.', 'Bram', director.time);
+		const relays = director.getRelays()!;
+		relays.play('Charm2', { id: 'Tape', startTimestamp: 0, cues: [{ kind: 'sound' as CueKind, start: 0, end: 0, text: ['a howl'] }, { kind: 'sound' as CueKind, start: 30, end: 30, text: ['a scream'] }] });
+		director.tick(1);
+		const save = JSON.parse(JSON.stringify(relays.toJSON()));
+		const loaded = await watch({ Charm2: { keeps: 60 } });
+		loaded.director.getRelays()!.load(save);
+		assert.deepEqual(loaded.director.getRelays()!.recordingOf('Charm2'), relays.recordingOf('Charm2'));
+		loaded.director.tick(31);
+		assert.match(loaded.mind('Bram').events().at(-1)!.text, /^A recording from Tape made .*, over Charm1: \(a scream\)$/);
+		assert.equal(mind('Bram').events().length, 2);
+		director.dispose();
+		loaded.director.dispose();
 	});
 });

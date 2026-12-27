@@ -1326,7 +1326,8 @@ export class ArcDirector<TEntity = unknown> {
 	 * Tell `event` to those who perceive it, each mind once, known by those of its characters who do: whom `knownBy`
 	 * names; every character for `'everyone'` or an event about no one (`who: []`, or a text that names no one); else
 	 * the ones it is about and those any feature says perceive one of them (`Feature.perceives`), everyone where no
-	 * feature has a say. Stamped with the director's time once, so every mind keeps it as the same event.
+	 * feature has a say. Stamped with the director's time once, so every mind keeps it as the same event. Then every
+	 * feature hears it happened (`Feature.happened`).
 	 */
 	public pushEvent(event:MindEvent):void {
 		const timestamp = event.timestamp ?? this._time;
@@ -1337,6 +1338,7 @@ export class ArcDirector<TEntity = unknown> {
 				mind.pushEvent({ ...event, timestamp, knownBy });
 			}
 		}
+		this._features.forEach((feature) => feature.happened(event));
 	}
 
 	/** Whether a character, by id, perceives `event`, as {@link pushEvent} tells it. */

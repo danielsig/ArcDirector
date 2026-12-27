@@ -4,17 +4,19 @@ import type { Character } from '../character/Character.js';
 import { Feature, type FeatureFields, type FeatureTick, type WatchKernels } from '../director/Feature.js';
 import { hand, internalsOf } from '../internals.js';
 import { isRecord, type JsonValue } from '../json.js';
-import { namedText, readTextWithIDs, type NamingText } from '../character/text-with-ids.js';
+import { idsIn, namedText, readTextWithIDs, showNamingText, type NamingText } from '../character/text-with-ids.js';
 import type { Mind } from '../mind/mind.js';
+import { ago } from '../mind/prompt.js';
 import type { Manner, MindEvent } from '../mind/mind-types.js';
 import type { RelayedLine, RelayHearer, SpeechUtterance } from '../mind/talk.js';
 import { poseOf } from '../world/lookup.js';
 import { loudnessFor, SPEAKING, WORDS, type Sound, type SoundListener } from './hearing.js';
+import { CueKind, cueText, readRecording, type Cue, type Recording } from './recordings.js';
 import { joinSightClauses, madeOut, sightTier } from './sight.js';
 import type { Look } from './SightFeature.js';
 import type { Vec } from '../world/world-types.js';
 import { distance } from '../world/vec.js';
-import { getOrAdd, groupBy, sortBy, uniq, uniqBy } from '../utils/collections.js';
+import { defined, getOrAdd, groupBy, sortBy, uniq, uniqBy } from '../utils/collections.js';
 
 /**
  * A thing or a character that takes in what is said where it stands and gives it out where the other relays on its feed
@@ -43,6 +45,11 @@ export interface RelaySpec {
 	sees?:number;
 	/** It is a screen: it shows what the eyes on its feed see to whoever sees it within this many paces; 0: only to the one it is on. */
 	shows?:number;
+	/**
+	 * Game seconds of what it takes in that it keeps (`recordingOf`): the lines and sounds it hears, and as an eye, who
+	 * it sees, sampled every `every` seconds, and the events about them. `Infinity`: all of it, up to `cues`. Default: none.
+	 */
+	keeps?:number;
 	/** How clearly it gets what relay `from` took in, 0 to 1: under 1 muffled or blurred, 0 nothing (too far, jammed, cut, static). Default 1. */
 	clarity?:(from:string)=>number;
 	/** Game seconds from taken in at relay `from` to given out here. Default 0. */
@@ -59,6 +66,10 @@ export interface RelaysOptions {
 	hops?:number;
 	/** Most things a mind is told its screens show, after its own sight. Default 6. */
 	rows?:number;
+	/** Game seconds between two looks of an eye that keeps what it sees. Default 2. */
+	every?:number;
+	/** Most cues a relay's recording keeps, the newest. Default 2000. */
+	cues?:number;
 }
 
 /** What the relays hand talk besides a feature's own. */
@@ -95,6 +106,9 @@ interface Lagging {
 	utterance?:SpeechUtterance;
 }
 
+/** The kind of event a recording played is told as. */
+const PLAYED = 'Recording';
+
 /** A value of a spec's, as it stands now. */
 function current<T>(value:T | (()=>T)):T {
 	return typeof value === 'function' ? (value as ()=>T)() : value;
@@ -108,17 +122,24 @@ function current<T>(value:T | (()=>T)):T {
  * line in the room does, and at most `limit` lines meant for no one it listens through wait for its next thought. Whom a
  * character speaks to over a relay is whom it heard over it, whoever holds the far end now. A screen shows whoever sees
  * it within its `shows` what the eyes on its feed see (`sees`), after their own sight; nothing on it is in their sight or
- * reach. Needs `withTalk`, and `withSight` for eyes. The rules: the README's Relays.
+ * reach. A relay that `keeps` records what it takes in (`recordingOf`), and `play` gives a recording out on a feed, told
+ * as past. Needs `withTalk`, and `withSight` for eyes. The rules: the README's Relays.
  */
 export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _relays = new Map<string, RelaySpec>();
-	private _options:Required<RelaysOptions> = { limit: 5, hops: 2, rows: 6 };
+	private _options:Required<RelaysOptions> = { limit: 5, hops: 2, rows: 6, every: 2, cues: 2000 };
 	/** Lines on their way, soonest first. */
 	private _lagging:Lagging[] = [];
 	/** Whom each character heard over a relay, by id: the relay each voice last came out of at its end, the newest last. */
 	private readonly _heard = new Map<string, Map<string, string>>();
 	/** Each sound a relay plays: the feed it came over, and how many relays it passed through. */
 	private readonly _played = new WeakMap<Sound, { feed:string; hops:number }>();
+	/** What each relay that `keeps` took in, by its id. */
+	private readonly _recordings = new Map<string, Recording>();
+	/** The recordings relays play: from when, at what pace, and the next cue to give out. */
+	private readonly _playing = new Map<string, { recording:Recording; at:number; pace:number; next:number }>();
+	/** When each eye that keeps last looked, and the open cue of each one it saw then. */
+	private readonly _footage = new Map<string, { at:number; inView:Map<string, Cue> }>();
 
 	public override readonly order = 41;
 	public override readonly saveKey = 'relays';
@@ -135,8 +156,8 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/** Its settings; one handed over as `undefined` keeps what it was. */
-	public configure({ limit, hops, rows }:RelaysOptions):this {
-		this._options = { limit: limit ?? this._options.limit, hops: hops ?? this._options.hops, rows: rows ?? this._options.rows };
+	public configure(options:RelaysOptions):this {
+		this._options = { ...this._options, ...defined(options) };
 		return this;
 	}
 
@@ -168,8 +189,29 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/** How character `toID` makes out what `fromID` says to it now over the relays, by the clearest way: its `words`, `muffled`, or not at all. */
 	public carries(fromID:string, toID:string):'words' | 'muffled' | undefined {
-		const route = this.routes(fromID, [toID]).get(toID);
+		const route = this.routes(this.intake(fromID, [toID])).get(toID);
 		return route === undefined ? undefined : route.clarity >= 1 ? 'words' : 'muffled';
+	}
+
+	/** What relay `id` kept of what it took in (`keeps`), as it stands; none before it took anything in. */
+	public recordingOf(id:string):Readonly<Recording> | undefined {
+		return this._recordings.get(id);
+	}
+
+	/**
+	 * Plays `recording` through relay `id` from its first cue, at `pace` (2: twice as fast), in place of what it plays now:
+	 * the relays on its feed give out each cue as it comes, a line or a sound to whoever hears them within their `plays`,
+	 * whom it saw and what happened to whoever watches them within their `shows`, told as past, never as said to anyone now.
+	 */
+	public play(id:string, recording:Readonly<Recording>, pace = 1):this {
+		this._playing.set(id, { recording: { ...recording, cues: [...recording.cues] }, at: this.director.time, pace, next: 0 });
+		return this;
+	}
+
+	/** Stops what relay `id` plays. */
+	public stop(id:string):this {
+		this._playing.delete(id);
+		return this;
 	}
 
 	/** A line that came over a relay is said so: `over Charm1`, or as its `told` says. */
@@ -226,12 +268,11 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 			const feed = current(spec.feed);
 			const watches = !!sight && spec.shows !== undefined && place !== undefined && feed !== undefined && this.isWithin(place, id, spec.shows) && (place === id || sight.sees(id, place) !== false);
 			return [...watches ? this._relays : []].flatMap(([eye, relay]) => {
-				const at = eye === screen || relay.sees === undefined || current(relay.feed) !== feed ? undefined : this.placeOf(eye, relay);
 				// A blurred or low feed (`clarity` under 1) shows each thing as sight tells one barely made out; static (0), nothing.
 				const clarity = spec.clarity?.(eye) ?? 1;
-				const look = at === undefined || clarity <= 0 ? undefined : sight!.lookNow(at);
+				const look = eye === screen || current(relay.feed) !== feed || clarity <= 0 ? undefined : this.seenBy(eye, relay);
 				const objects = look?.objects
-					.filter((o) => o.id !== id && o.id !== look.self.id && distance(o.point, look.self.point) <= relay.sees!)
+					.filter((o) => o.id !== id)
 					.map((o) => (clarity < 1 ? { ...o, always: false, clarity: (o.clarity ?? 1) * clarity } : o))
 					.filter((o) => o.always || sightTier(o.clarity) !== 'none');
 				return look && objects ? [{ screen, eye, look: { ...look, objects } }] : [];
@@ -239,25 +280,143 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 		});
 	}
 
+	/** What eye `id` sees this tick (`SightFeature.lookNow`, one look for all who ask) within its `sees`, but itself. */
+	private seenBy(id:string, relay:RelaySpec):Look | undefined {
+		const at = relay.sees === undefined ? undefined : this.placeOf(id, relay);
+		const look = at === undefined ? undefined : this.director.getSight()?.lookNow(at);
+		return look && { ...look, objects: look.objects.filter((o) => o.id !== look.self.id && distance(o.point, look.self.point) <= relay.sees!) };
+	}
+
 	public override afterMoves({ now }:FeatureTick):void {
 		while (this._lagging.length > 0 && this._lagging[0].at <= now) {
 			const { line, hearers, utterance } = this._lagging.shift()!;
 			this.tell(line, hearers, utterance);
 		}
+		for (const [id, playing] of this._playing) {
+			const { recording, at, pace } = playing;
+			const first = recording.cues[0]?.start ?? 0;
+			while (playing.next < recording.cues.length && at + (recording.cues[playing.next].start - first) / pace <= now) {
+				this.giveOut(id, recording, recording.cues[playing.next++]);
+			}
+			if (playing.next >= recording.cues.length) {
+				this._playing.delete(id);
+			}
+		}
+		for (const [eye, relay] of this._relays) {
+			const footage = relay.keeps && relay.sees !== undefined ? getOrAdd(this._footage, eye, () => ({ at: -Infinity, inView: new Map<string, Cue>() })) : undefined;
+			if (footage && now >= footage.at + this._options.every) {
+				footage.at = now;
+				this.film(eye, relay, footage.inView);
+			}
+		}
+	}
+
+	/** Eye `id` looks and keeps who is in view: a cue for each from when it came into view to when it was last seen. */
+	private film(id:string, relay:RelaySpec, inView:Map<string, Cue>):void {
+		const seen = new Set(this.seenBy(id, relay)?.objects.filter(madeOut).map((o) => o.id));
+		for (const who of [...inView.keys()].filter((who) => !seen.has(who))) {
+			inView.delete(who);
+		}
+		for (const who of seen) {
+			const cue = inView.get(who);
+			if (cue) {
+				cue.end = this.director.time - this._recordings.get(id)!.startTimestamp;
+			}
+			else {
+				inView.set(who, this.record(id, { kind: CueKind.Seen, who, text: ['', who, ''] }));
+			}
+		}
+	}
+
+	/** An eye that keeps keeps an event about whom it sees; a recording played is no new happening. */
+	public override happened(event:MindEvent):void {
+		const who = event.who ?? idsIn(namedText(event.text));
+		for (const [eye, relay] of event.kind === PLAYED ? [] : this._relays) {
+			if (relay.keeps && this.seenBy(eye, relay)?.objects.some((o) => who.includes(o.id) && madeOut(o))) {
+				this.record(eye, { kind: CueKind.Event, text: namedText(event.text) });
+			}
+		}
+	}
+
+	/**
+	 * Appends `cue` to relay `id`'s recording, now, where it `keeps`: the cues it keeps are those of its last `keeps`
+	 * seconds, at most `cues`. A sound still going on stretches its last cue.
+	 */
+	private record(id:string, cue:Omit<Cue, 'start' | 'end'>):Cue {
+		const keeps = this._relays.get(id)?.keeps ?? 0;
+		const recording = getOrAdd(this._recordings, id, () => ({ id, startTimestamp: this.director.time, cues: [] }));
+		const at = this.director.time - recording.startTimestamp;
+		const last = recording.cues.at(-1);
+		if (cue.kind === CueKind.Sound && last?.kind === CueKind.Sound && last.text[0] === cue.text[0] && at - last.end <= this._options.every) {
+			last.end = at;
+			return last;
+		}
+		const kept = { ...cue, start: at, end: at };
+		recording.cues.push(kept);
+		recording.cues.splice(0, Math.max(recording.cues.length - this._options.cues, recording.cues.findIndex((c) => c.end >= at - keeps)));
+		return kept;
+	}
+
+	/**
+	 * Gives out `cue` of `recording`, played through relay `id`: to each who hears a relay on its feed (a line, a sound)
+	 * or watches one (whom it saw, an event), once, as an event told as past.
+	 */
+	private giveOut(id:string, recording:Recording, cue:Cue):void {
+		const spec = this._relays.get(id);
+		const feed = spec && current(spec.feed);
+		const isSeen = cue.kind === CueKind.Seen || cue.kind === CueKind.Event;
+		const reached = new Map<string, string>();
+		for (const [via, relay] of feed === undefined ? [] : this._relays) {
+			const place = current(relay.feed) === feed ? this.placeOf(via, relay) : undefined;
+			for (const listener of place === undefined ? [] : this.audienceOf(place, relay, isSeen)) {
+				if (!reached.has(listener)) {
+					reached.set(listener, via);
+				}
+			}
+		}
+		const age = ago(this.director.time - recording.startTimestamp - cue.start);
+		for (const [via, listeners] of groupBy(reached, ([, by]) => by)) {
+			const text = (name:(id:string)=>string):string => `A recording from ${name(recording.id)} made ${age}, ${showNamingText(this.told(via), name)}: ${cueText(cue, name)}`;
+			// About the recording alone, so memory keeps it as something heard of, never a turn of its conversation.
+			this.director.pushEvent({ kind: PLAYED, text, who: [recording.id], knownBy: listeners.map(([listener]) => listener), remember: true });
+		}
+	}
+
+	/** Who `relay`, at `place`, gives a cue out to: whoever watches it within its `shows`, for what it saw; else makes out its words within its `plays`. */
+	private audienceOf(place:string, relay:RelaySpec, isSeen:boolean):string[] {
+		const reach = isSeen ? relay.shows : relay.plays;
+		const sight = this.director.getSight();
+		return reach === undefined ? [] : this.listenersAt(place, reach).filter((id) => (isSeen ? id === place || sight?.sees(id, place) !== false : this.leg(place, id, reach, this.loudness(relay, 1)) >= 1));
 	}
 
 	public override toJSON():unknown {
 		return {
 			lagging: this._lagging.map(({ at, line, hearers }) => ({ at, line, hearers })),
 			heard: Object.fromEntries([...this._heard].map(([id, speakers]) => [id, Object.fromEntries(speakers)])),
+			recordings: [...this._recordings.values()],
+			playing: [...this._playing].map(([id, playing]) => ({ id, ...playing })),
 		};
 	}
 
 	public override load(json:JsonValue | undefined):void {
 		this._lagging = [];
 		this._heard.clear();
+		this._recordings.clear();
+		this._playing.clear();
+		this._footage.clear();
 		if (!isRecord(json)) {
 			return;
+		}
+		for (const recording of (Array.isArray(json.recordings) ? json.recordings : []).map(readRecording)) {
+			if (recording) {
+				this._recordings.set(recording.id, recording);
+			}
+		}
+		for (const row of Array.isArray(json.playing) ? json.playing : []) {
+			const recording = isRecord(row) ? readRecording(row.recording) : undefined;
+			if (recording && isRecord(row) && typeof row.id === 'string') {
+				this._playing.set(row.id, { recording, at: Number(row.at), pace: Number(row.pace), next: Number(row.next) });
+			}
 		}
 		for (const row of Array.isArray(json.lagging) ? json.lagging : []) {
 			if (isRecord(row) && typeof row.at === 'number' && isRecord(row.line) && Array.isArray(row.hearers)) {
@@ -273,7 +432,12 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/** See {@link RelaysFields.carry}. */
 	private carry(line:RelayedLine, utterance:SpeechUtterance, words?:number):string[] {
-		const hearers = [...this.routes(line.speakerID, line.targets, words)].filter(([id]) => id !== line.speakerID);
+		const intake = this.intake(line.speakerID, line.targets, words);
+		const to = line.targets.filter((id) => !this._relays.has(id));
+		for (const [id, , taken] of intake.filter(([, spec]) => spec.keeps)) {
+			this.record(id, { kind: CueKind.Said, who: line.speakerID, ...to.length > 0 ? { to } : {}, text: line.said, ...taken < 1 ? { isMuffled: true } : {} });
+		}
+		const hearers = [...this.routes(intake)].filter(([id]) => id !== line.speakerID);
 		const [due, later] = [hearers.filter(([, route]) => route.delay <= 0), hearers.filter(([, route]) => route.delay > 0)];
 		for (const [delay, group] of groupBy(later, ([, route]) => route.delay)) {
 			const at = line.timestamp + delay;
@@ -339,6 +503,9 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 			const at = this.placeOf(id, taker);
 			const keyed = !!taker.hears && at !== undefined && feed !== undefined && feed !== passed?.feed && !current(taker.isPushToTalk ?? false);
 			const taken = keyed ? Math.min(1, (heardBy(at) * loudnessFor(taker.hears!)) / SPEAKING / WORDS) : 0;
+			if (taken > 0 && taker.keeps) {
+				this.record(id, { kind: CueKind.Sound, text: [sound.name] });
+			}
 			for (const [via, relay] of taken > 0 ? this._relays : []) {
 				const place = via === id || relay.plays === undefined || current(relay.feed) !== feed ? undefined : this.placeOf(via, relay);
 				const point = place === undefined ? undefined : poseOf(world, place)?.point;
@@ -364,17 +531,27 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/**
-	 * Whom what `speakerID` says to `targets` now reaches over the relays, each by its clearest way (then its soonest): every
-	 * relay that takes it in passes it to the others on its feed that play, each to whoever stands within its `plays`, as
-	 * loud as it was taken in. A push-to-talk relay takes in only a line to it, or to someone `speakerID` heard over it.
+	 * The relays that take in what `speakerID` says to `targets` now, plainly or as loud as `words`, each with how fully
+	 * (`taken`). A push-to-talk relay takes in only a line to it, or to someone `speakerID` heard over it.
 	 */
-	private routes(speakerID:string, targets:readonly string[] = [], words = SPEAKING):Map<string, Route> {
+	private intake(speakerID:string, targets:readonly string[], words = SPEAKING):[string, RelaySpec, number][] {
+		return [...this._relays].flatMap(([id, spec]):[string, RelaySpec, number][] => {
+			const keyed = !current(spec.isPushToTalk ?? false) || targets.some((to) => to === id || this._heard.get(speakerID)?.get(to) === id);
+			const taken = keyed ? this.taken(speakerID, id, words) : 0;
+			return taken > 0 ? [[id, spec, taken]] : [];
+		});
+	}
+
+	/**
+	 * Whom a line reaches over the relays that take it in (`intake`), each by its clearest way (then its
+	 * soonest): each passes it to the others on its feed that play, each to whoever stands within its `plays`, as loud as
+	 * it was taken in.
+	 */
+	private routes(intake:readonly [string, RelaySpec, number][]):Map<string, Route> {
 		const best = new Map<string, Route>();
-		for (const [from, taker] of this._relays) {
+		for (const [from, taker, taken] of intake) {
 			const feed = current(taker.feed);
-			const keyed = !current(taker.isPushToTalk ?? false) || targets.some((id) => id === from || this._heard.get(speakerID)?.get(id) === from);
-			const taken = keyed ? this.taken(speakerID, from, words) : 0;
-			for (const [via, relay] of taken > 0 ? this._relays : []) {
+			for (const [via, relay] of this._relays) {
 				const place = via === from || relay.plays === undefined || current(relay.feed) !== feed ? undefined : this.placeOf(via, relay);
 				const clarity = place === undefined ? 0 : relay.clarity?.(from) ?? 1;
 				const delay = typeof relay.delay === 'function' ? relay.delay(from) : relay.delay ?? 0;

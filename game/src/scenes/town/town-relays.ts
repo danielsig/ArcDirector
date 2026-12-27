@@ -12,7 +12,7 @@ export const BRIDGE_CHARM = 'BridgeCharm';
 export const REEVE_CHARM = 'ReeveCharm';
 /** The reeve's scrying bowl: it shows whoever looks into it beside him what the raven on the bridge sees. */
 export const SCRYING_BOWL = 'ScryingBowl';
-/** The raven on the bridge, the town's first: the bowl's eye. */
+/** The raven on the bridge, the town's first: the bowl's eye, which keeps ten minutes of what it sees. */
 const RAVEN = 'Raven1';
 
 /** Who of the cast carries `item` now, by id; no one while it lies about. */
@@ -44,7 +44,7 @@ export function addTownRelays(host:GameHost, director:ArcDirector<GameObject>):A
 	return director.addRelays({
 		[BRIDGE_CHARM]: charm(BRIDGE_CHARM, false),
 		[REEVE_CHARM]: charm(REEVE_CHARM, true),
-		[RAVEN]: { feed: 'bridge', sees: 20 },
+		[RAVEN]: { feed: 'bridge', sees: 20, keeps: 600 },
 		[SCRYING_BOWL]: { on: () => holderOf(host, director, SCRYING_BOWL), feed: 'bridge', shows: 2 },
 	});
 }

@@ -150,6 +150,7 @@ export { SightFeature, type Look, type NoticeRule, type SightOptions } from './p
 export { SIGHT_RELEVANCE, SightReason, type SightNear } from './perception/relevance.js';
 export { HearingFeature, type HearingOptions } from './perception/HearingFeature.js';
 export { RelaysFeature, type RelaySpec, type RelaysOptions } from './perception/RelaysFeature.js';
+export { CueKind, cutRecording, searchRecording, transcriptOf, type Cue, type Recording } from './perception/recordings.js';
 export { MapFeature } from './mind/MapFeature.js';
 export { ScreenshotFeature, type ScreenshotAsk, type ScreenshotOptions, type ScreenshotView } from './mind/ScreenshotFeature.js';
 export { SvgPerceptionFeature, type SvgPerception, type SvgPerceptionOptions } from './mind/SvgPerceptionFeature.js';

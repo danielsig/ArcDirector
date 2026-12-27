@@ -292,6 +292,9 @@ export abstract class Feature<TEntity = unknown> {
 		return undefined;
 	}
 
+	/** `event` happened (`ArcDirector.pushEvent`), after the minds that perceive it were told. */
+	public happened(event:MindEvent):void {}
+
 	/** What `selfID` sees from `body` (`SightFeature.seenBy`), with what it adds: `objects` as they are by default. */
 	public seen(body:TEntity, selfID:string, objects:SeenObject[]):SeenObject[] {
 		return objects;
