@@ -776,7 +776,7 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 	 * clause claims no id). When these are the `eyes` of a character a collective's mind looks through, that character's
 	 * own book learns each name too, as the naming rule names it for that character.
 	 */
-	private see(mind:Mind<TEntity>, seen:Look, body:TEntity, eyes?:ArcRunner<TEntity>):Look {
+	private see(mind:Mind<TEntity>, seen:Look, body?:TEntity, eyes?:ArcRunner<TEntity>):Look {
 		const world = this.director.world;
 		const up = seen.self.up ?? (world && poseOf(world, seen.self.id)?.up);
 		const snap = up ? { ...seen, self: { ...seen.self, up } } : seen;
@@ -800,6 +800,15 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 				return { ...o, id: mind.seen(target, faced), ...doing ? { doing } : {}, ...owner ? { owner } : {}, ...this.itemsAsRead(o, mind) };
 			}),
 		};
+	}
+
+	/**
+	 * `look`, another eye's (a camera's), as `mind` is told it in its own names: each thing on its own, how far from `from`,
+	 * never from the mind itself, and no ambient line.
+	 */
+	public toldFrom(mind:Mind<TEntity>, look:Look, from:string):SightClause[] {
+		const names = mind.persona.names;
+		return formatSightClauses(this.see(mind, look), { ...this.format, fromName: from, skipAmbient: true, groups: [Grouping.Attached] }, (shown, kind) => names.groupLabel(names.resolve(shown), kind));
 	}
 
 	/** The ids of what the character whose body is `body` carries. */

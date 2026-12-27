@@ -419,6 +419,14 @@ export const ITEM_DEFS:{ [id:string]:ItemDef } = {
 		about: 'A small copper charm on a cord. What its holder says into it is heard in its pair, however far off, and what is said into its pair is heard in it.',
 		components: {},
 	},
+	scrying_bowl: {
+		id: 'scrying_bowl',
+		name: 'Scrying bowl',
+		meshID: 'item_bowl',
+		color: 0x2e4a6a,
+		about: 'A dark glazed bowl of still water. Whoever looks into it sees what the raven bound to it sees.',
+		components: {},
+	},
 	bridge_crank: {
 		id: 'bridge_crank',
 		aliases: ['Bridge Crank', 'crank'],

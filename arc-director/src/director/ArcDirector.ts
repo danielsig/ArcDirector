@@ -102,8 +102,8 @@ export interface ChooseOptions<TEntity = unknown> extends PromptSections<ChooseA
 /** Game seconds between the tries `tick` makes to connect while the servers do not answer. */
 const RETRY_SECONDS = 3;
 
-/** The library's senses that keep this order in a prompt, whenever each is added: what one carries, after what it sees. */
-const SENSE_ORDER = ['sight', 'carrying'];
+/** The library's senses that keep this order in a prompt, whenever each is added: what one carries, after what it sees, then its screens. */
+const SENSE_ORDER = ['sight', 'carrying', 'screens'];
 
 /** A save of the whole director: every runner, every memory, each feature's state and the clock (`ArcDirector.toJSON`). */
 export type DirectorJSON = {

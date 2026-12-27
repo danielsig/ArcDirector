@@ -424,6 +424,8 @@ export type MindDeps<TEntity = unknown> = {
 	canReadOwners?:()=>boolean;
 	/** Whether its director has talk, so its watches read `heard`. Omit when it never does. */
 	canReadHeard?:()=>boolean;
+	/** Whether a relay of its director's is a screen, so its watches read `shown`. Omit when none ever is. */
+	canReadScreens?:()=>boolean;
 	/** Its director's features, read live: what each puts in its prompt, and the tools each gives it. */
 	features?:readonly Feature<TEntity>[];
 	/** The game's own rules for it (`withRules`), read as it thinks. */
@@ -1442,6 +1444,7 @@ export class Mind<TEntity = unknown> {
 			includeWatches: true,
 			canReadOwners: this._deps.canReadOwners?.() ?? false,
 			canReadHeard: this._deps.canReadHeard?.() ?? false,
+			canReadScreens: this._deps.canReadScreens?.() ?? false,
 			omitArc: true,
 			systemNote: this.setting('systemNote'),
 			style: this.thinksWith.promptStyle,
@@ -1776,6 +1779,7 @@ export class Mind<TEntity = unknown> {
 			canObserve: toolNames.includes('observe'),
 			canReadOwners: this._deps.canReadOwners?.() ?? false,
 			canReadHeard: this._deps.canReadHeard?.() ?? false,
+			canReadScreens: this._deps.canReadScreens?.() ?? false,
 			canSeeMap: toolNames.includes('see_map'),
 			// A feature that has `recall` search more than memory says so (`Feature.recallDescription`).
 			canRecallKnowledge: toolNames.includes('recall') && (this._deps.features ?? []).some((feature) => feature.recallDescription(this) !== undefined),

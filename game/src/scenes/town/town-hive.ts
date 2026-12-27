@@ -9,7 +9,7 @@ import type { EntityLegend } from '../../world/decode-glyph-chunk';
 import { MORRIGAN, VALERIUS } from '../party-heroes';
 import { TOWN_LEGEND } from './town-legend';
 import { selfOf } from './town-people';
-import { BRIDGE_CHARM, REEVE_CHARM } from './town-relays';
+import { BRIDGE_CHARM, REEVE_CHARM, SCRYING_BOWL } from './town-relays';
 
 /** What a seller sells: its item def, and its price in gold. */
 interface Ware {
@@ -175,7 +175,7 @@ export const TOWNSFOLK:readonly Townsman[] = [
 	},
 	{
 		id: 'Aldous', role: 'Reeve', of: 'Traders', home: 'GuildHouse', post: 'Fountain', model: 'Robe', cell: [58, 31], dye: { robe: 0x34465e },
-		stock: [{ defID: 'echo_charm', count: 1, name: REEVE_CHARM }],
+		stock: [{ defID: 'echo_charm', count: 1, name: REEVE_CHARM }, { defID: 'scrying_bowl', count: 1, name: SCRYING_BOWL }],
 		day: `go_to(Fountain)
 			wait(seconds=30)
 			go_to(AleStall)
@@ -562,6 +562,7 @@ function collective(id:GuildID):CollectiveSpec<GameObject> {
 				strangers: 'Two strangers came into town at sunset, a knight and a witch, and have a room at StagTavern. Nobody here knows them yet.',
 				smith: 'Ingram the smith smelts and forges for whoever pays him: Iron from IronOre at Forge, tools and swords from Iron at Anvil.',
 				charms: `Wynne of the watch carries ${BRIDGE_CHARM} and Aldous the reeve ${REEVE_CHARM}, a pair of echo charms: whoever holds one hears what is said into the other, however far off.`,
+				bowl: `Aldous the reeve carries ${SCRYING_BOWL}, which shows what the raven on Bridge sees.`,
 			}).map(([key, text]) => ({ text, tags: ['backstory', key], pinned: true })),
 			...PRICES,
 		],

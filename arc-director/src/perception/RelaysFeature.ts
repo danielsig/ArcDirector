@@ -1,15 +1,20 @@
 import type { ArcDirector } from '../director/ArcDirector.js';
-import { Feature, type FeatureFields, type FeatureTick } from '../director/Feature.js';
+import type { ArcRunner } from '../character/arc-runner.js';
+import type { Character } from '../character/Character.js';
+import { Feature, type FeatureFields, type FeatureTick, type WatchKernels } from '../director/Feature.js';
 import { hand, internalsOf } from '../internals.js';
 import { isRecord, type JsonValue } from '../json.js';
 import { namedText, readTextWithIDs, type NamingText } from '../character/text-with-ids.js';
-import type { Manner } from '../mind/mind-types.js';
+import type { Mind } from '../mind/mind.js';
+import type { Manner, MindEvent } from '../mind/mind-types.js';
 import type { RelayedLine, RelayHearer, SpeechUtterance } from '../mind/talk.js';
 import { poseOf } from '../world/lookup.js';
 import { loudnessFor, SPEAKING, WORDS, type Sound, type SoundListener } from './hearing.js';
+import { joinSightClauses, madeOut, sightTier } from './sight.js';
+import type { Look } from './SightFeature.js';
 import type { Vec } from '../world/world-types.js';
 import { distance } from '../world/vec.js';
-import { getOrAdd, groupBy, sortBy, uniq } from '../utils/collections.js';
+import { getOrAdd, groupBy, sortBy, uniq, uniqBy } from '../utils/collections.js';
 
 /**
  * A thing or a character that takes in what is said where it stands and gives it out where the other relays on its feed
@@ -34,7 +39,11 @@ export interface RelaySpec {
 	amp?:number;
 	/** It takes a line in only when it is said to the relay, or to someone its speaker heard over it; read each time. Default: an open mic. */
 	isPushToTalk?:boolean | (()=>boolean);
-	/** How clearly it gets what relay `from` took in, 0 to 1: under 1 muffled, 0 nothing (too far, jammed, cut). Default 1. */
+	/** It is an eye: it sees what the game's `look` (`withSight`) shows from where it stands, out to this many paces. */
+	sees?:number;
+	/** It is a screen: it shows what the eyes on its feed see to whoever sees it within this many paces; 0: only to the one it is on. */
+	shows?:number;
+	/** How clearly it gets what relay `from` took in, 0 to 1: under 1 muffled or blurred, 0 nothing (too far, jammed, cut, static). Default 1. */
 	clarity?:(from:string)=>number;
 	/** Game seconds from taken in at relay `from` to given out here. Default 0. */
 	delay?:number | ((from:string)=>number);
@@ -48,6 +57,8 @@ export interface RelaysOptions {
 	limit?:number;
 	/** Most relays a sound passes through, a relay's mic taking in what another feed's plays: 2, a radio heard by a recorder. Default 2. */
 	hops?:number;
+	/** Most things a mind is told its screens show, after its own sight. Default 6. */
+	rows?:number;
 }
 
 /** What the relays hand talk besides a feature's own. */
@@ -95,12 +106,13 @@ function current<T>(value:T | (()=>T)):T {
  * as loud as the mic took it in times `amp`; a sound heard near a mic is played there too, a sound at that relay. Each listener is told it once, by the
  * clearest way, `over` that relay; one who made out its words where it was said is not told again. It wakes a mind as a
  * line in the room does, and at most `limit` lines meant for no one it listens through wait for its next thought. Whom a
- * character speaks to over a relay is whom it heard over it, whoever holds the far end now. Needs `withTalk`. The rules:
- * the README's Relays.
+ * character speaks to over a relay is whom it heard over it, whoever holds the far end now. A screen shows whoever sees
+ * it within its `shows` what the eyes on its feed see (`sees`), after their own sight; nothing on it is in their sight or
+ * reach. Needs `withTalk`, and `withSight` for eyes. The rules: the README's Relays.
  */
 export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _relays = new Map<string, RelaySpec>();
-	private _options:Required<RelaysOptions> = { limit: 5, hops: 2 };
+	private _options:Required<RelaysOptions> = { limit: 5, hops: 2, rows: 6 };
 	/** Lines on their way, soonest first. */
 	private _lagging:Lagging[] = [];
 	/** Whom each character heard over a relay, by id: the relay each voice last came out of at its end, the newest last. */
@@ -123,9 +135,13 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/** Its settings; one handed over as `undefined` keeps what it was. */
-	public configure({ limit, hops }:RelaysOptions):this {
-		this._options = { limit: limit ?? this._options.limit, hops: hops ?? this._options.hops };
+	public configure({ limit, hops, rows }:RelaysOptions):this {
+		this._options = { limit: limit ?? this._options.limit, hops: hops ?? this._options.hops, rows: rows ?? this._options.rows };
 		return this;
+	}
+
+	public override install():void {
+		this.director.withSenses((s) => s.add('screens', (body, mind) => this.screens(mind)));
 	}
 
 	/** Adds relay `id`, or replaces the one of that id. */
@@ -145,6 +161,11 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 		return this._relays.get(id);
 	}
 
+	/** Whether a relay is a screen, so watches read `shown`. */
+	public get hasScreens():boolean {
+		return [...this._relays.values()].some((spec) => spec.shows !== undefined);
+	}
+
 	/** How character `toID` makes out what `fromID` says to it now over the relays, by the clearest way: its `words`, `muffled`, or not at all. */
 	public carries(fromID:string, toID:string):'words' | 'muffled' | undefined {
 		const route = this.routes(fromID, [toID]).get(toID);
@@ -154,6 +175,68 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 	/** A line that came over a relay is said so: `over Charm1`, or as its `told` says. */
 	public override manner({ via }:Manner):NamingText | undefined {
 		return via === undefined ? undefined : this.told(via);
+	}
+
+	/** One perceives an event about whom a screen it watches shows; no say otherwise. */
+	public override perceives(character:Character<TEntity>, event:MindEvent, who:readonly string[]):boolean | undefined {
+		return this.watched(character.id).some(({ look }) => look.objects.some((o) => who.includes(o.id) && madeOut(o))) || undefined;
+	}
+
+	/**
+	 * `shown(list, screen?)` in the watch language, `Wolf.shown(Bowl)`: of `list`, those a screen shows `me` now (a
+	 * collective: its characters), that screen's alone where one is named.
+	 */
+	public override watchKernels(runner:ArcRunner<TEntity>):WatchKernels {
+		return { functions: { shown: ([list, screen]) => {
+			const id = screen?.kind === 'entity' ? screen.value.id : screen?.kind === 'string' ? runner.mind?.persona.names.resolve(screen.value) ?? screen.value : undefined;
+			const watched = (runner.mind?.thinksFor() ?? [runner.id]).flatMap((watcher) => this.watched(watcher)).filter((w) => id === undefined || w.screen === id);
+			const ids = new Set(watched.flatMap(({ look }) => look.objects.filter(madeOut).map((o) => o.id)));
+			const rows = list?.kind === 'list' ? list.value : list?.kind === 'entity' ? [list] : [];
+			return { kind: 'list', value: rows.filter((row) => row.kind === 'entity' && ids.has(row.value.id)) };
+		} } };
+	}
+
+	/**
+	 * What `mind` is shown on the screens its characters watch, after its own sight, at most `rows` things, told from the
+	 * eye: `On Bowl, from Raven: Kell 4 paces from Raven.`
+	 */
+	private screens(mind:Mind<TEntity>):string | undefined {
+		const sight = this.director.getSight();
+		const lines:string[] = [];
+		let left = this._options.rows;
+		for (const { screen, eye, look } of uniqBy(mind.thinksFor().flatMap((id) => this.watched(id)), (w) => `${w.screen} ${w.eye}`)) {
+			const clauses = left > 0 && sight ? sight.toldFrom(mind, look, mind.nameOf(eye)).slice(0, left) : [];
+			left -= clauses.length;
+			if (clauses.length > 0) {
+				lines.push(`On ${mind.nameOf(screen)}, from ${mind.nameOf(eye)}: ${joinSightClauses(clauses)}`);
+			}
+		}
+		return lines.length > 0 ? lines.join('\n') : undefined;
+	}
+
+	/**
+	 * The screens character `id` watches now, those it sees within their `shows` (0: the one it is on), each with every eye
+	 * on its feed and that eye's look this tick (`SightFeature.lookNow`, one for all who ask): what it sees within its
+	 * `sees`, but itself and `id`.
+	 */
+	private watched(id:string):{ screen:string; eye:string; look:Look }[] {
+		const sight = this.director.getSight();
+		return [...this._relays].flatMap(([screen, spec]) => {
+			const place = this.placeOf(screen, spec);
+			const feed = current(spec.feed);
+			const watches = !!sight && spec.shows !== undefined && place !== undefined && feed !== undefined && this.isWithin(place, id, spec.shows) && (place === id || sight.sees(id, place) !== false);
+			return [...watches ? this._relays : []].flatMap(([eye, relay]) => {
+				const at = eye === screen || relay.sees === undefined || current(relay.feed) !== feed ? undefined : this.placeOf(eye, relay);
+				// A blurred or low feed (`clarity` under 1) shows each thing as sight tells one barely made out; static (0), nothing.
+				const clarity = spec.clarity?.(eye) ?? 1;
+				const look = at === undefined || clarity <= 0 ? undefined : sight!.lookNow(at);
+				const objects = look?.objects
+					.filter((o) => o.id !== id && o.id !== look.self.id && distance(o.point, look.self.point) <= relay.sees!)
+					.map((o) => (clarity < 1 ? { ...o, always: false, clarity: (o.clarity ?? 1) * clarity } : o))
+					.filter((o) => o.always || sightTier(o.clarity) !== 'none');
+				return look && objects ? [{ screen, eye, look: { ...look, objects } }] : [];
+			});
+		});
 	}
 
 	public override afterMoves({ now }:FeatureTick):void {

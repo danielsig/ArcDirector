@@ -130,7 +130,7 @@ export type Scene = {
 	heroes?:readonly string[];
 	/** Named rooms, by the cells of the scene's map: places to go to and to be in. */
 	rooms?:RoomDef[];
-	/** Ravens on the ground at the start, at world `x`, `z`. */
+	/** Ravens on the ground at the start, at world `x`, `z`: `Raven1`, `Raven2`, … in this order. */
 	ravens?:{ x:number; z:number; yaw?:number }[];
 	/** World `x`, `z` the main menu's preview circles (exported from `Showcase`); the player's start when unset. */
 	orbit?:XZ;

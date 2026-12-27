@@ -116,6 +116,8 @@ export const TOWN:Scene = {
 	backdrop: () => createMountains(-0.5, TOWN_LOOK.background),
 	// Between the bridge and the fountain.
 	orbit: { x: 54, z: 40 },
+	// On the bridge: the eye of the reeve's scrying bowl (`addTownRelays`).
+	ravens: [{ x: 43, z: 46.5, yaw: 1.6 }],
 	isClearInMenu: true,
 	chunks: TOWN_CHUNKS,
 	characters: [...HEROES, ...TOWNSFOLK_CHARACTERS],

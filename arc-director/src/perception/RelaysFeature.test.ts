@@ -256,4 +256,37 @@ describe('RelaysFeature', () => {
 		assert.equal(showNamingText(director.getRelays()!.manner({ via: 'Charm2' }) ?? ''), 'over Charm2');
 		director.dispose();
 	});
+
+	it('shows whoever sees a screen within its shows what the eyes on its feed see, told from the eye, after their own sight', async () => {
+		const points:{ [id:string]:Vec } = { Raven: [100, 0], Kell: [104, 0], Bowl: [0, 0], Aldous: [1, 0], Dawn: [8, 0], Far: [130, 0] };
+		let feed = 1;
+		const director = await new ArcDirector<string>()
+			.withMind({ arcFormat: 'text' })
+			.addFake()
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit({ verbs: ['say', 'wait'] })
+			.withWorld({ ...OPEN_WORLD, find: (id) => (points[id] ? id : undefined), getThings: () => Object.keys(points), getTags: (id) => (id === 'Kell' ? ['character'] : []), geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[id] }) } })
+			.withSight({ look: (id) => ({ self: { id, point: points[id] }, objects: Object.keys(points).filter((o) => o !== id).map((o) => ({ id: o, point: points[o], tags: o === 'Kell' ? ['character'] : [] })) }) })
+			.withTalk({ inRange: () => false, others: () => Object.keys(points) })
+			.addRelays({ Raven: { feed: 'ford', sees: 20 }, Bowl: { feed: 'ford', shows: 2, clarity: () => feed } })
+			.addCharacter('Aldous', { mind: {} })
+			.addCharacter('Dawn', { mind: {} })
+			.connect();
+		const senses = (id:string):string => director.character(id)!.mind!.getSenses();
+		assert.match(senses('Aldous'), /sight:\n[^]*\nscreens:\nOn Bowl, from Raven: Kell 4 paces from Raven\.$/);
+		assert.doesNotMatch(senses('Aldous'), /Far/, 'past the eye\'s sees');
+		assert.doesNotMatch(senses('Dawn'), /screens/, 'past the screen\'s shows');
+		assert.equal(director.isMet('Aldous', 'count(others.shown(Bowl)) == 1'), true);
+		assert.equal(director.isMet('Dawn', 'some(others.shown())'), false);
+		assert.equal(director.getSight()!.sees('Aldous', 'Kell'), false, 'nothing on a screen is in sight');
+		director.pushEvent({ kind: 'Theft', text: (who) => `${who('Kell')} stole a loaf`, who: ['Kell'] });
+		assert.deepEqual(['Aldous', 'Dawn'].map((id) => director.character(id)!.mind!.events().length), [1, 0], 'one who watches it perceives what it shows');
+		feed = 0.1;
+		director.tick(1);
+		assert.match(senses('Aldous'), /On Bowl, from Raven: FigureA 4 paces from Raven\.$/, 'a blurred feed shows a figure, not who');
+		feed = 0;
+		director.tick(1);
+		assert.doesNotMatch(senses('Aldous'), /screens/, 'static shows nothing');
+		director.dispose();
+	});
 });

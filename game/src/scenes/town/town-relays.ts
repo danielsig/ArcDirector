@@ -10,6 +10,10 @@ import { findCarried } from '../../items/inventory';
 export const BRIDGE_CHARM = 'BridgeCharm';
 /** The reeve's echo charm, the bridge charm's pair: push-to-talk, so what is said beside him stays there. */
 export const REEVE_CHARM = 'ReeveCharm';
+/** The reeve's scrying bowl: it shows whoever looks into it beside him what the raven on the bridge sees. */
+export const SCRYING_BOWL = 'ScryingBowl';
+/** The raven on the bridge, the town's first: the bowl's eye. */
+const RAVEN = 'Raven1';
 
 /** Who of the cast carries `item` now, by id; no one while it lies about. */
 function holderOf(host:GameHost, director:ArcDirector<GameObject>, item:string):string | undefined {
@@ -21,7 +25,8 @@ function holderOf(host:GameHost, director:ArcDirector<GameObject>, item:string):
 
 /**
  * The watch's pair of echo charms, a handset each on the feed `watch`: whoever holds one says into it what the other's
- * holder hears, wherever they stand. A line the hero played hears over one shows on the screen's message line.
+ * holder hears, wherever they stand. A line the hero played hears over one shows on the screen's message line. And the
+ * raven on the bridge, an eye on the feed `bridge`, which the reeve's scrying bowl shows whoever holds it and those beside them.
  */
 export function addTownRelays(host:GameHost, director:ArcDirector<GameObject>):ArcDirector<GameObject> {
 	const charm = (id:string, isPushToTalk:boolean):RelaySpec => ({ on: () => holderOf(host, director, id), feed: 'watch', hears: 0, plays: 0, isPushToTalk });
@@ -36,5 +41,10 @@ export function addTownRelays(host:GameHost, director:ArcDirector<GameObject>):A
 			}
 		},
 	});
-	return director.addRelays({ [BRIDGE_CHARM]: charm(BRIDGE_CHARM, false), [REEVE_CHARM]: charm(REEVE_CHARM, true) });
+	return director.addRelays({
+		[BRIDGE_CHARM]: charm(BRIDGE_CHARM, false),
+		[REEVE_CHARM]: charm(REEVE_CHARM, true),
+		[RAVEN]: { feed: 'bridge', sees: 20 },
+		[SCRYING_BOWL]: { on: () => holderOf(host, director, SCRYING_BOWL), feed: 'bridge', shows: 2 },
+	});
 }
