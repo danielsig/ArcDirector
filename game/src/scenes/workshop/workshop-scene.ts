@@ -102,6 +102,8 @@ export const WORKSHOP:Scene = {
 			.withWorldbuilding(craft, { land: DEMO_LAND })
 			// A lift it puts down is worked by a panel of these.
 			.withControls({ kinds: LIFT_KINDS })
+			// What it builds can carry what is said and seen between places: an intercom, a lookout's eye and its screen.
+			.addRelays({})
 			// A place the sea drowned (an edge, once the map is an island) is no place to reach.
 			.withReachability({ mustReach: (place) => !craft.isDrowned(place) })
 			.withDials((d) => {

@@ -1,4 +1,8 @@
+import { Channel } from '../arc/Channel.js';
+import type { ArcResult } from '../arc/arc-types.js';
+import type { VerbDef } from '../arc/stock-verbs.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
+import type { RunnerCall } from '../director/director-types.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import type { Character } from '../character/Character.js';
 import { Feature, type FeatureFields, type FeatureTick, type WatchKernels } from '../director/Feature.js';
@@ -15,6 +19,7 @@ import { CueKind, cueText, readRecording, type Cue, type Recording } from './rec
 import { joinSightClauses, madeOut, sightTier } from './sight.js';
 import type { Look } from './SightFeature.js';
 import type { Vec } from '../world/world-types.js';
+import type { Made } from '../world/worldbuilding-types.js';
 import { distance } from '../world/vec.js';
 import { defined, getOrAdd, groupBy, sortBy, uniq, uniqBy } from '../utils/collections.js';
 
@@ -106,6 +111,17 @@ interface Lagging {
 	utterance?:SpeechUtterance;
 }
 
+/** What a mind writes to make a thing a relay, and to stop. */
+export const RELAY_VERB_DEFS = {
+	relay: {
+		args: { thing: 'id', feed: 'string', hears: 'number?', plays: 'number?', sees: 'number?', shows: 'number?', keeps: 'number?' },
+		help: 'makes a thing a relay on a feed: what is said within hears= paces of it is heard within plays= paces of every other relay on that feed (0: only by whoever holds it); sees= paces makes it an eye, shows= paces a screen of the eyes on its feed, keeps= seconds of what it takes in it records; an intercom: relay(ThingA, hall, hears=3, plays=3) and relay(ThingB, hall, hears=3, plays=3); a control named on, at 0 or off, cuts it',
+		channels: Channel.None,
+		impact: 0,
+	},
+	unrelay: { args: { thing: 'id' }, help: 'a thing stops being a relay', channels: Channel.None, impact: 0 },
+} as const satisfies { [verb:string]:VerbDef };
+
 /** The kind of event a recording played is told as. */
 const PLAYED = 'Recording';
 
@@ -140,6 +156,8 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _playing = new Map<string, { recording:Recording; at:number; pace:number; next:number }>();
 	/** When each eye that keeps last looked, and the open cue of each one it saw then. */
 	private readonly _footage = new Map<string, { at:number; inView:Map<string, Cue> }>();
+	/** The relays minds made (`relay`), apart from the game's own, which a mind never replaces or ends. */
+	private readonly _written = new Set<string>();
 
 	public override readonly order = 41;
 	public override readonly saveKey = 'relays';
@@ -161,8 +179,48 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 		return this;
 	}
 
+	/** The screens' sense, and `relay` and `unrelay` ({@link RELAY_VERB_DEFS}) for a mind whose kit has them: a gamemaster's. */
 	public override install():void {
 		this.director.withSenses((s) => s.add('screens', (body, mind) => this.screens(mind)));
+		this.director.withVerbs((v) => v
+			.add('relay', { ...RELAY_VERB_DEFS.relay, handler: (call) => this.relayBy(call) })
+			.add('unrelay', { ...RELAY_VERB_DEFS.unrelay, handler: (call) => this.unrelayBy(call) }));
+	}
+
+	/** `call`'s relay on its thing, on while no control of the thing's named `on` reads 0 or off. Once made, every feature hears of it, with what takes it back. */
+	private relayBy(call:RunnerCall<TEntity>):ArcResult {
+		const { thing, feed, ...reach } = call.args as { thing:string; feed:string; hears?:number; plays?:number; sees?:number; shows?:number; keeps?:number };
+		if (this._relays.has(thing) && !this._written.has(thing)) {
+			return { status: 'failed', verb: call.verb, reason: (name) => `${name(thing)} is a relay the game keeps` };
+		}
+		const spec:RelaySpec = { ...reach, feed: () => ((this.director.values.get(thing, 'on') ?? true) ? String(feed) : undefined) };
+		return this.reportChange(call, () => this.written(thing, spec), { act: `made ${thing} a relay on ${feed}`, sets: `relay ${thing}` });
+	}
+
+	/** `call`'s end of a relay a mind made. */
+	private unrelayBy(call:RunnerCall<TEntity>):ArcResult {
+		const thing = String(call.args.thing);
+		if (!this._written.has(thing)) {
+			return { status: 'failed', verb: call.verb, reason: (name) => (this._relays.has(thing) ? `${name(thing)} is a relay the game keeps` : `no relay ${name(thing)}`) };
+		}
+		return this.reportChange(call, () => this.written(thing, undefined), { act: `ended relay ${thing}`, sets: `relay ${thing}` });
+	}
+
+	/** Relay `id` made `spec` by a mind, or removed with none; its undo puts back what was there. */
+	private written(id:string, spec:RelaySpec | undefined):Made {
+		const before = this._relays.get(id);
+		const put = (to:RelaySpec | undefined):void => {
+			if (to) {
+				this.add(id, to);
+				this._written.add(id);
+			}
+			else {
+				this.remove(id);
+				this._written.delete(id);
+			}
+		};
+		put(spec);
+		return { ok: true, undo: () => put(before) };
 	}
 
 	/** Adds relay `id`, or replaces the one of that id. */

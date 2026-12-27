@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { parseArcText } from '../arc/arc-parse.js';
 import { showNamingText } from '../character/text-with-ids.js';
 import { ArcDirector } from '../director/ArcDirector.js';
 import '../director/shortcuts.js';
@@ -362,5 +363,50 @@ describe('RelaysFeature', () => {
 		assert.equal(mind('Bram').events().length, 2);
 		director.dispose();
 		loaded.director.dispose();
+	});
+
+	it('has a gamemaster make two things an intercom with relay and end it with unrelay, made again on load and taken back by undo', async () => {
+		const at:{ [id:string]:Vec } = { Bram: [0, 0], DoorA: [1, 0], Kell: [50, 0], DoorB: [51, 0] };
+		const built = async () => {
+			const director = await new ArcDirector<string>()
+				.withMind({ arcFormat: 'text' })
+				.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: (id) => (at[id] ? { point: at[id] } : undefined) } })
+				.addFake()
+				.withVerbs((v) => v.addStock().addStockGamemaster())
+				.withTalk({ inRange: () => false, others: (id) => ['Bram', 'Kell'].filter((other) => other !== id) })
+				.withDefaultKit({ verbs: ['say', 'wait'] })
+				.withWorldbuilding({})
+				.addRelays({ Charm1: { feed: 'watch', hears: 0, plays: 0 } })
+				.addCharacter('Bram', { mind: {} })
+				.addCharacter('Kell', { mind: {} })
+				.addGamemaster('Gamemaster')
+				.connect();
+			const run = async (text:string):Promise<string> => {
+				const result = await director.gamemaster('Gamemaster')!.enact(parseArcText(text, director.gamemaster('Gamemaster')!.activeVerbs()));
+				return result.status === 'ok' ? 'ok' : showNamingText(result.reason ?? '');
+			};
+			return { director, run, relays: director.getRelays()! };
+		};
+		const { director, run, relays } = await built();
+		assert.equal(await run('relay(DoorA, hall, hears=3, plays=3)'), 'ok');
+		assert.equal(await run('relay(DoorB, hall, hears=3, plays=3)'), 'ok');
+		assert.equal(relays.carries('Bram', 'Kell'), 'words');
+		assert.equal(await run('relay(Charm1, hall)'), 'Charm1 is a relay the game keeps');
+		const saved = JSON.parse(JSON.stringify(director.toJSON()));
+		director.values.declare('DoorB', 'on', { type: 'switch', start: false });
+		assert.equal(relays.carries('Bram', 'Kell'), undefined, 'a control named on cuts it');
+		assert.equal(await run('unrelay(DoorA)'), 'ok');
+		assert.equal(relays.getRelay('DoorA'), undefined);
+		assert.equal(await run('unrelay(DoorA)'), 'no relay DoorA');
+		const building = director.getWorldbuilding()!;
+		building.markUndo();
+		assert.equal(await run('relay(DoorA, hall, hears=3, plays=3)'), 'ok');
+		building.undo();
+		assert.equal(relays.getRelay('DoorA'), undefined);
+		director.dispose();
+		const again = await built();
+		again.director.load(saved);
+		assert.equal(again.relays.carries('Bram', 'Kell'), 'words');
+		again.director.dispose();
 	});
 });
