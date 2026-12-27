@@ -188,6 +188,38 @@ describe('RelaysFeature', () => {
 		assert.equal(relays.carries('Wynne', 'Kell'), undefined, 'out of the mic\'s reach');
 	});
 
+	it('plays a line as loud as its mic took it in times the far relay\'s amp', () => {
+		const points:{ [id:string]:Vec } = { Mic: [0, 0], Horn: [100, 0], Wynne: [0, 0], Kell: [106, 0] };
+		const world:HostWorld<string> = { ...OPEN_WORLD, find: (id) => (points[id] ? id : undefined), geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[id] }) } };
+		const carries = (wynne:number, amp?:number) => {
+			points.Wynne = [wynne, 0];
+			return new ArcDirector<string>().withWorld(world).withHearing({}).withTalk({ inRange: () => false, others: () => Object.keys(points) })
+				.addRelays({ Mic: { feed: 'f', hears: 8 }, Horn: { feed: 'f', plays: 16, amp } }).getRelays()!.carries('Wynne', 'Kell');
+		};
+		assert.deepEqual([carries(3), carries(6)], ['words', 'muffled']);
+		assert.deepEqual([carries(3, 1), carries(6, 1)], ['words', 'muffled'], 'the default');
+		assert.equal(carries(6, 2), 'words', 'a faint line made clear');
+		assert.equal(carries(3, 0.5), 'muffled', 'a clear line made faint');
+	});
+
+	it('plays a sound heard near a relay\'s mic at the other relays on its feed, as a sound there, never back over its own feed nor past hops', () => {
+		const points:{ [id:string]:Vec } = { A1: [0, 0], A2: [100, 0], B1: [102, 0], B2: [200, 0], Kell: [203, 0] };
+		const world:HostWorld<string> = { ...OPEN_WORLD, find: (id) => (points[id] ? id : undefined), geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[id] }) } };
+		const played = (hops?:number) => {
+			const heard:string[] = [];
+			const hearing = new ArcDirector<string>().withWorld(world)
+				.withHearing({ onSound: (from, sound, heardBy) => heard.push(`${typeof from === 'string' ? from : from.join(',')} ${heardBy('Kell') > 0 ? 'heard by Kell' : ''}`.trim()) })
+				.withTalk({ inRange: () => false, others: () => Object.keys(points) })
+				.addRelays({ A1: { feed: 'a', hears: 8, plays: 16 }, A2: { feed: 'a', hears: 8, plays: 16 }, B1: { feed: 'b', hears: 8, plays: 16 }, B2: { feed: 'b', hears: 8, plays: 16 } })
+				.withRelays({ hops })
+				.getHearing()!;
+			hearing.emit([1, 0], { name: 'a scream', loudness: 1 });
+			return heard;
+		};
+		assert.deepEqual(played(), ['1,0', '100,0', '200,0 heard by Kell'], 'a radio into another feed\'s mic');
+		assert.deepEqual(played(1), ['1,0', '100,0']);
+	});
+
 	it('answers heard(...) for a line made out just now: by who said it, the relay it came over, and its words', async () => {
 		const { director, talk } = await watch();
 		talk.say('Kell', 'Wolves at the ford!', 'Bram', director.time);

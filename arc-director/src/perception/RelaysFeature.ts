@@ -6,7 +6,8 @@ import { namedText, readTextWithIDs, type NamingText } from '../character/text-w
 import type { Manner } from '../mind/mind-types.js';
 import type { RelayedLine, RelayHearer, SpeechUtterance } from '../mind/talk.js';
 import { poseOf } from '../world/lookup.js';
-import { loudnessFor, SPEAKING } from './hearing.js';
+import { loudnessFor, SPEAKING, WORDS, type Sound, type SoundListener } from './hearing.js';
+import type { Vec } from '../world/world-types.js';
 import { distance } from '../world/vec.js';
 import { getOrAdd, groupBy, sortBy, uniq } from '../utils/collections.js';
 
@@ -20,12 +21,17 @@ export interface RelaySpec {
 	/** The feed it is on, read each time (a dial's value); none: off. Relays on one feed pass on what any of them takes in. */
 	feed:string | (()=>string | undefined);
 	/**
-	 * It hears what is said within this many paces, as an ear would whose reach that is: words to about half, muffled past
-	 * that (`withHearing`). 0: only what the one it is on says into it. None: it hears nothing.
+	 * It hears what is said within this many paces, as an ear would whose reach that is: words to about half, fainter past
+	 * that (`withHearing`), and the sounds that ear would hear. 0: only what the one it is on says into it. None: nothing.
 	 */
 	hears?:number;
-	/** It plays what its feed carries as a voice heard this many paces off: words to about half. 0: only to the one it is on. None: it plays nothing. */
+	/**
+	 * It plays what its feed carries as a voice heard this many paces off, words to about half, for what its mic made out;
+	 * what it took in fainter it plays as faint. 0: only to the one it is on. None: it plays nothing.
+	 */
 	plays?:number;
+	/** The gain it plays at: 2 plays a mumble its mic barely caught as clearly as a line said into it, 0.5 a clear line faint. Default 1. */
+	amp?:number;
 	/** It takes a line in only when it is said to the relay, or to someone its speaker heard over it; read each time. Default: an open mic. */
 	isPushToTalk?:boolean | (()=>boolean);
 	/** How clearly it gets what relay `from` took in, 0 to 1: under 1 muffled, 0 nothing (too far, jammed, cut). Default 1. */
@@ -40,6 +46,8 @@ export interface RelaySpec {
 export interface RelaysOptions {
 	/** Most relayed lines meant for no one a mind listens through that it is told a thought, the newest kept. Default 5. */
 	limit?:number;
+	/** Most relays a sound passes through, a relay's mic taking in what another feed's plays: 2, a radio heard by a recorder. Default 2. */
+	hops?:number;
 }
 
 /** What the relays hand talk besides a feature's own. */
@@ -55,6 +63,8 @@ export interface RelaysFields<TEntity> extends FeatureFields<TEntity> {
 	takesIn(speakerID:string, id:string):boolean;
 	/** The relays that take in `speakerID`'s words now or that it heard anyone over: whom it heard on each, the newest last. */
 	relaysOf(speakerID:string):{ via:string; ids:string[]; takesIn:boolean; isPushToTalk:boolean }[];
+	/** Hearing's listener: a sound heard near a relay's mic plays at every other relay on its feed. */
+	onSound:SoundListener;
 }
 
 /** How a line from one speaker reaches one listener: over which relay, from which one that took it in, how clearly, how late. */
@@ -81,8 +91,8 @@ function current<T>(value:T | (()=>T)):T {
 
 /**
  * Relays (`addRelays({ Charm1: { on: () => holderOf('Charm1'), feed: 'watch', hears: 0, plays: 0 } })`): a line said
- * within a relay's `hears` reaches whoever stands within `plays` of every other relay on its feed, after its `delay`, its
- * words made out only where the mic, the speaker and `clarity` all carry them. Each listener is told it once, by the
+ * within a relay's `hears` reaches whoever stands within `plays` of every other relay on its feed, after its `delay`, played
+ * as loud as the mic took it in times `amp`; a sound heard near a mic is played there too, a sound at that relay. Each listener is told it once, by the
  * clearest way, `over` that relay; one who made out its words where it was said is not told again. It wakes a mind as a
  * line in the room does, and at most `limit` lines meant for no one it listens through wait for its next thought. Whom a
  * character speaks to over a relay is whom it heard over it, whoever holds the far end now. Needs `withTalk`. The rules:
@@ -90,11 +100,13 @@ function current<T>(value:T | (()=>T)):T {
  */
 export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _relays = new Map<string, RelaySpec>();
-	private _options:Required<RelaysOptions> = { limit: 5 };
+	private _options:Required<RelaysOptions> = { limit: 5, hops: 2 };
 	/** Lines on their way, soonest first. */
 	private _lagging:Lagging[] = [];
 	/** Whom each character heard over a relay, by id: the relay each voice last came out of at its end, the newest last. */
 	private readonly _heard = new Map<string, Map<string, string>>();
+	/** Each sound a relay plays: the feed it came over, and how many relays it passed through. */
+	private readonly _played = new WeakMap<Sound, { feed:string; hops:number }>();
 
 	public override readonly order = 41;
 	public override readonly saveKey = 'relays';
@@ -102,16 +114,17 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 	constructor() {
 		super();
 		hand(this, {
-			carry: (line, utterance) => this.carry(line, utterance),
+			carry: (line, utterance, words) => this.carry(line, utterance, words),
 			relayFor: (speakerID, to) => (this._relays.has(to) ? to : this._heard.get(speakerID)?.get(to)),
-			takesIn: (speakerID, id) => this.micClarity(speakerID, id) >= 1,
+			takesIn: (speakerID, id) => this.taken(speakerID, id) >= 1,
 			relaysOf: (speakerID) => this.relaysOf(speakerID),
+			onSound: (from, sound, heardBy) => this.onSound(from, sound, heardBy),
 		} satisfies Omit<RelaysFields<TEntity>, keyof FeatureFields<TEntity>>);
 	}
 
 	/** Its settings; one handed over as `undefined` keeps what it was. */
-	public configure({ limit }:RelaysOptions):this {
-		this._options = { limit: limit ?? this._options.limit };
+	public configure({ limit, hops }:RelaysOptions):this {
+		this._options = { limit: limit ?? this._options.limit, hops: hops ?? this._options.hops };
 		return this;
 	}
 
@@ -210,11 +223,51 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 		return this._relays.get(id)?.told ?? ((name) => `over ${name(id)}`);
 	}
 
-	/** How clearly relay `id` takes in what `speakerID` says now, plainly or as loud as `words` ({@link leg}). */
-	private micClarity(speakerID:string, id:string, words = SPEAKING):number {
+	/**
+	 * How fully relay `id` takes in what `speakerID` says now, plainly or as loud as `words`, as an ear whose reach for a
+	 * plain line is its `hears`: 1 where it makes out the words (and said into it), less past that, 0 out of its reach. By
+	 * hearing's measure where the world places both, walls and noise as at any ear; else, within the paces, 1.
+	 */
+	private taken(speakerID:string, id:string, words = SPEAKING):number {
 		const spec = this._relays.get(id);
 		const at = spec && this.placeOf(id, spec);
-		return spec?.hears === undefined || at === undefined || current(spec.feed) === undefined ? 0 : this.leg(speakerID, at, spec.hears, words);
+		if (spec?.hears === undefined || at === undefined || current(spec.feed) === undefined || !this.isWithin(at, speakerID, spec.hears)) {
+			return 0;
+		}
+		const hearing = at !== speakerID && this.hasPlaces(speakerID, at) ? this.director.getHearing() : undefined;
+		return hearing ? Math.min(1, internalsOf(hearing).levelOf(speakerID, at, (words * loudnessFor(spec.hears)) / SPEAKING) / WORDS) : 1;
+	}
+
+	/** How loud `relay` plays what was taken in as fully as `taken`: a voice that carries its `plays`, by its `amp`. */
+	private loudness(relay:RelaySpec, taken:number):number {
+		return loudnessFor(relay.plays ?? 0) * taken * (relay.amp ?? 1);
+	}
+
+	/** See {@link RelaysFields.onSound}: a relay never takes in what one on its feed played, nor past `hops`. */
+	private onSound(from:string | Vec, sound:Sound, heardBy:(id:string)=>number):void {
+		const passed = this._played.get(sound);
+		const hearing = this.director.getHearing();
+		const world = this.director.world;
+		if (!hearing || !world || (passed?.hops ?? 0) >= this._options.hops) {
+			return;
+		}
+		for (const [id, taker] of this._relays) {
+			const feed = current(taker.feed);
+			const at = this.placeOf(id, taker);
+			const keyed = !!taker.hears && at !== undefined && feed !== undefined && feed !== passed?.feed && !current(taker.isPushToTalk ?? false);
+			const taken = keyed ? Math.min(1, (heardBy(at) * loudnessFor(taker.hears!)) / SPEAKING / WORDS) : 0;
+			for (const [via, relay] of taken > 0 ? this._relays : []) {
+				const place = via === id || relay.plays === undefined || current(relay.feed) !== feed ? undefined : this.placeOf(via, relay);
+				const point = place === undefined ? undefined : poseOf(world, place)?.point;
+				const loudness = this.loudness(relay, taken) * (relay.clarity?.(id) ?? 1);
+				if (point && loudness > 0) {
+					// At its place's point, not its id, so one who sees whoever holds it still hears it; one going on plays till hearing's next poll.
+					const played:Sound = { name: sound.name, loudness, ...sound.seconds === undefined ? {} : { seconds: 2 } };
+					this._played.set(played, { feed: feed!, hops: (passed?.hops ?? 0) + 1 });
+					hearing.emit(point, played);
+				}
+			}
+		}
 	}
 
 	/** See {@link RelaysFields.relaysOf}. */
@@ -222,29 +275,29 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 		const heard = [...this._heard.get(speakerID) ?? []];
 		return [...this._relays].flatMap(([via, spec]) => {
 			const ids = heard.filter(([, relay]) => relay === via).map(([id]) => id);
-			const takesIn = this.micClarity(speakerID, via) >= 1;
+			const takesIn = this.taken(speakerID, via) >= 1;
 			return takesIn || ids.length > 0 ? [{ via, ids, takesIn, isPushToTalk: current(spec.isPushToTalk ?? false) }] : [];
 		});
 	}
 
 	/**
 	 * Whom what `speakerID` says to `targets` now reaches over the relays, each by its clearest way (then its soonest): every
-	 * relay that takes it in passes it to the others on its feed that play, each to whoever stands within its `plays`. A
-	 * push-to-talk relay takes in only a line to it, or to someone `speakerID` heard over it.
+	 * relay that takes it in passes it to the others on its feed that play, each to whoever stands within its `plays`, as
+	 * loud as it was taken in. A push-to-talk relay takes in only a line to it, or to someone `speakerID` heard over it.
 	 */
 	private routes(speakerID:string, targets:readonly string[] = [], words = SPEAKING):Map<string, Route> {
 		const best = new Map<string, Route>();
 		for (const [from, taker] of this._relays) {
 			const feed = current(taker.feed);
 			const keyed = !current(taker.isPushToTalk ?? false) || targets.some((id) => id === from || this._heard.get(speakerID)?.get(id) === from);
-			const heard = keyed ? this.micClarity(speakerID, from, words) : 0;
-			for (const [via, relay] of heard > 0 ? this._relays : []) {
+			const taken = keyed ? this.taken(speakerID, from, words) : 0;
+			for (const [via, relay] of taken > 0 ? this._relays : []) {
 				const place = via === from || relay.plays === undefined || current(relay.feed) !== feed ? undefined : this.placeOf(via, relay);
-				const clarity = place === undefined ? 0 : Math.min(heard, relay.clarity?.(from) ?? 1);
+				const clarity = place === undefined ? 0 : relay.clarity?.(from) ?? 1;
 				const delay = typeof relay.delay === 'function' ? relay.delay(from) : relay.delay ?? 0;
 				for (const id of place === undefined || clarity <= 0 ? [] : this.listenersAt(place, relay.plays!)) {
 					const had = best.get(id);
-					const clear = Math.min(clarity, this.leg(place!, id, relay.plays!));
+					const clear = Math.min(clarity, this.leg(place!, id, relay.plays!, this.loudness(relay, taken)));
 					if (clear > 0 && (!had || clear > had.clarity || (clear === had.clarity && delay < had.delay))) {
 						best.set(id, { via, from, clarity: clear, delay });
 					}
@@ -255,21 +308,25 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/**
-	 * How clearly what is said at `from` is made out at `to`, carried as by a voice heard `paces` off (0: only the one it
-	 * is at) said as loud as `words`: 1 its words, 0.5 muffled, 0 not at all. By hearing's measure where the world places
-	 * both, walls and noise as at any ear; else, within the paces, its words.
+	 * How clearly a relay at `from` playing a line as loud as `words` is made out at `to`, within `paces` (0: only the
+	 * one it is at): 1 its words, 0.5 muffled, 0 not at all. By hearing's measure where the world places both, walls and
+	 * noise as at any ear; else, within the paces, its words.
 	 */
-	private leg(from:string, to:string, paces:number, words = SPEAKING):number {
+	private leg(from:string, to:string, paces:number, words:number):number {
 		if (from === to) {
 			return 1;
 		}
 		if (!this.isWithin(from, to, paces)) {
 			return 0;
 		}
-		const world = this.director.world;
-		const hearing = world && poseOf(world, from) && poseOf(world, to) ? this.director.getHearing() : undefined;
-		const heard = hearing ? hearing.speech(from, to, { words: (words * loudnessFor(paces)) / SPEAKING }) : 'words';
+		const heard = this.hasPlaces(from, to) ? this.director.getHearing()?.speech(from, to, { words }) ?? 'words' : 'words';
 		return heard === 'words' ? 1 : heard === 'muffled' ? 0.5 : 0;
+	}
+
+	/** Whether the world places both `a` and `b`. */
+	private hasPlaces(a:string, b:string):boolean {
+		const world = this.director.world;
+		return !!world && !!poseOf(world, a) && !!poseOf(world, b);
 	}
 
 	/** Where relay `id` stands now, by the id of what it is on; none while it is on no one. */

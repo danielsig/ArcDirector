@@ -1,7 +1,7 @@
 import type { SayToneDef } from '../mind/talk.js';
 import type { ArcRunner } from '../character/arc-runner.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
-import { Feature, type FeatureTick } from '../director/Feature.js';
+import { Feature, type FeatureFields, type FeatureTick } from '../director/Feature.js';
 import type { Mind } from '../mind/mind.js';
 import { callEach, type RunnerCall } from '../director/director-types.js';
 import { axesOf, clarityOf, poseOf } from '../world/lookup.js';
@@ -9,7 +9,7 @@ import { add, distance, dot, sub } from '../world/vec.js';
 import { Medium, type Vec } from '../world/world-types.js';
 import { AUDIBLE, clarityAt, DEFAULT_HEARING, heardText, LOUD, loudnessAfter, loudnessStep, noiseHelp, SPEAKING, WORDS, type HearingRange, type Sound, type SoundListener, type SoundSource } from './hearing.js';
 import { SightFeature } from './SightFeature.js';
-import { internalsOf } from '../internals.js';
+import { hand, internalsOf } from '../internals.js';
 import { DEFAULT_SOUND_WAYS, soundPath, type SoundWays } from './sound-path.js';
 import { uniq } from '../utils/collections.js';
 import { clamp } from '../utils/numbers.js';
@@ -54,6 +54,12 @@ export type HearingOptions<TEntity = unknown> = {
 	intelligible?:number;
 } & Partial<Omit<SoundWays, 'rays'>> & { rays?:Partial<SoundWays['rays']> };
 
+/** What hearing's constructor hands the library besides a feature's own. */
+export interface HearingFields<TEntity> extends FeatureFields<TEntity> {
+	/** How loud a line `speakerID` says now as loud as `words` is at `listenerID`: 0 drowned or out of earshot. */
+	levelOf(speakerID:string, listenerID:string, words:number):number;
+}
+
 /**
  * NPCs hear sounds as they hear speech (`withHearing({ noise: { go_to: { name: 'footsteps', loudness: 0.4 } } })`):
  * a verb's noise while it runs, its help saying how far it carries, and any sound the host makes with {@link emit}. How
@@ -77,6 +83,11 @@ export class HearingFeature<TEntity = unknown> extends Feature<TEntity> {
 	private _intelligible = 1;
 
 	public override readonly order = 30;
+
+	constructor() {
+		super();
+		hand(this, { levelOf: (speakerID, listenerID, words) => this.voiceAt(speakerID, listenerID, words)?.level ?? 0 } satisfies Omit<HearingFields<TEntity>, keyof FeatureFields<TEntity>>);
+	}
 
 	/** Each verb's `noise` joins those set before. */
 	public configure({ noise, limit, range, onSound, medium, masking, intelligible, rays, ...ways }:HearingOptions<TEntity>):this {
@@ -106,13 +117,15 @@ export class HearingFeature<TEntity = unknown> extends Feature<TEntity> {
 	 * (too far, too quiet against the noise, or through something), or nothing when it is drowned or out of earshot.
 	 */
 	public speech(speakerID:string, listenerID:string, tone?:Pick<SayToneDef, 'words'>):'words' | 'muffled' | undefined {
-		const line:Made<TEntity> = { from: speakerID, sound: { name: 'speech', loudness: tone?.words ?? SPEAKING }, at: this.director.time, told: new Map() };
-		const heard = this.heardBy(listenerID, line);
+		const heard = this.voiceAt(speakerID, listenerID, tone?.words ?? SPEAKING);
+		return heard && (!heard.muffled && heard.level >= Math.max(WORDS, this._intelligible * heard.noise) ? 'words' : 'muffled');
+	}
+
+	/** How a line `speakerID` says now as loud as `words` is heard at `listenerID`, with the noise there; none drowned or out of earshot. */
+	private voiceAt(speakerID:string, listenerID:string, words:number):(Heard & { noise:number }) | undefined {
+		const heard = this.heardBy(listenerID, { from: speakerID, sound: { name: 'speech', loudness: words }, at: this.director.time, told: new Map() });
 		const noise = heard && this.noiseAt(listenerID, `speech@${speakerID}`);
-		if (!heard || noise === undefined || heard.level < this._masking * noise) {
-			return undefined;
-		}
-		return !heard.muffled && heard.level >= Math.max(WORDS, this._intelligible * noise) ? 'words' : 'muffled';
+		return !heard || noise === undefined || heard.level < this._masking * noise ? undefined : { ...heard, noise };
 	}
 
 	/** `speakerID` says `text`, in a `tone` or plainly: it drowns quieter sounds while it is said, and the tone's own sound is heard. */
@@ -294,7 +307,8 @@ export class HearingFeature<TEntity = unknown> extends Feature<TEntity> {
 			return;
 		}
 		if (!only.owner) {
-			callEach('onSound', this._onSound, [made.from, made.sound, (listenerID) => this.heardBy(listenerID, made)?.level ?? 0], (entry) => this.director.log(entry));
+			const relays = this.director.getRelays();
+			callEach('onSound', relays ? [...this._onSound, internalsOf(relays).onSound] : this._onSound, [made.from, made.sound, (listenerID) => this.heardBy(listenerID, made)?.level ?? 0], (entry) => this.director.log(entry));
 		}
 		const maker = typeof made.from === 'string' ? this.director.character(made.from) : undefined;
 		const sight = this.director.getFeature(SightFeature);
