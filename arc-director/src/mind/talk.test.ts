@@ -373,6 +373,23 @@ describe('TalkFeature', () => {
 		talk.say('Player', 'Send the herbalist outside.', 'Guard');
 		assert.equal(fern.events[0].major, true);
 	});
+
+	it('dates a line said from code at the director\'s time, so heard(...) answers for it then', async () => {
+		const director = await new ArcDirector<string>()
+			.withMind({ arcFormat: 'text' })
+			.withWorld({ find: (id) => id })
+			.addFake()
+			.withVerbs((v) => v.addStock())
+			.withDefaultKit({ verbs: ['say', 'wait'] })
+			.withTalk({ inRange: () => true, others: (id) => ['Ann', 'Bo'].filter((other) => other !== id) })
+			.addCharacter('Ann', { mind: {} })
+			.addCharacter('Bo', { mind: {} })
+			.connect();
+		director.tick(30);
+		director.getTalk()!.say('Ann', 'Wolves at the ford!', 'Bo');
+		assert.equal(director.isMet('Bo', 'heard(Ann, "wolves")'), true);
+		director.dispose();
+	});
 });
 
 describe('TalkFeature muffled speech', () => {

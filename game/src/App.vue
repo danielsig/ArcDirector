@@ -12,13 +12,14 @@ import { disposeMenuPreview, fetchPreviewsAhead } from './ui/menu-preview';
 import { REVEAL, REVEAL_EASE, REVEAL_FEATHER, REVEAL_REACH, revealCovers } from './ui/menu-reveal';
 import InferencePicker from './ui/InferencePicker.vue';
 import MindMenu from './ui/MindMenu.vue';
+import HudBench from './ui/HudBench.vue';
 import { inferenceSetup } from './director/inference';
 import { emptyHud } from './ui/hud-model';
 import { sessionKey } from './ui/session-key';
 import type { Session } from './engine/Session';
 import type { Scene } from './scenes/scene';
 import { MENU_SCENES, SCENES } from './scenes/scene-registry';
-import { clearURLView } from './engine/url-view';
+import { clearURLSetup, clearURLView, readURLBench, readURLSetup } from './engine/url-view';
 import { preloadArt } from './render/preload-art';
 import { MENU_REVEAL, startMenuAudio, type MenuAudioHandle } from './audio/menu';
 import { setMusicMuted } from './prefs';
@@ -29,16 +30,18 @@ preloadArt();
 const params = new URLSearchParams(window.location.search);
 const fromURL = params.get('scene');
 const hud = reactive(emptyHud());
+hud.bench = readURLBench() ?? null;
 const session = shallowRef<Session | null>(null);
 provide(sessionKey, session);
-const sceneID = ref<string | null>(
-	fromURL && SCENES[fromURL] ? fromURL : null,
-);
+const linkedScene = fromURL && SCENES[fromURL] ? fromURL : null;
+/** A `setup` link: the init screen comes first, and the scene or bench the link names once it is continued from. */
+const setupAsked = ref(readURLSetup());
+const sceneID = ref<string | null>(setupAsked.value ? null : linkedScene);
 /** Where NPCs think is picked: the init screen gives way to the scene cards. A scene deep link skips it. */
 const setupDone = ref(sceneID.value !== null);
-// The browser model picked before is being taken up again: nothing left to pick.
+// The browser model picked before is being taken up again: nothing left to pick, unless the link asks to pick again.
 watch(() => inferenceSetup.resumed, (resumed) => {
-	if (resumed) {
+	if (resumed && !setupAsked.value) {
 		setupDone.value = true;
 	}
 }, { immediate: true });
@@ -177,6 +180,17 @@ function toggleMenuMusic():void {
 	menuHandle.value?.setMuted(setMusicMuted(!live.musicMuted).musicMuted);
 }
 
+/** Leaves the init screen for the scene cards, or for the scene a `setup` link names. */
+function continueFromSetup():void {
+	setupDone.value = true;
+	if (!setupAsked.value) {
+		return;
+	}
+	setupAsked.value = false;
+	clearURLSetup();
+	sceneID.value = linkedScene;
+}
+
 function sceneHref(id:string):string {
 	const url = new URL(window.location.href);
 	url.searchParams.set('scene', id);
@@ -240,7 +254,7 @@ function leave():void {
 				>
 					<h2 id="setup-title">Where should NPCs think?</h2>
 					<p>On your own model server, or right here in your browser.</p>
-					<InferencePicker @chosen="setupDone = true" />
+					<InferencePicker @chosen="continueFromSetup" />
 				</section>
 				<template v-else>
 					<div class="cards" @mouseleave="unpreview">
@@ -277,6 +291,16 @@ function leave():void {
 			</div>
 		</div>
 		<nav class="links" aria-label="Project">
+			<button v-if="setupDone" type="button" title="How well each model does, on the ArcDirector, ArcSelector and ArcMaster Benches" @click="hud.bench = 'arc'">
+				<!-- A gauge, its needle well past the middle; the view box is cropped to it, so it sits centered. -->
+				<svg class="gauge" viewBox="2 7 20 13" aria-hidden="true">
+					<path d="M3.5 17a8.5 8.5 0 1 1 17 0" />
+					<path d="M12 8.5v1.6M6 11l1.1 1.1M18 11l-1.1 1.1" />
+					<path d="M12 17l4.2-4.6" />
+					<circle cx="12" cy="17" r="1.7" />
+				</svg>
+				<span>Benchmarks</span>
+			</button>
 			<a href="https://github.com/danielsig/ArcDirector" target="_blank" rel="noopener" title="GitHub repository">
 				<img src="/logos/github.svg" alt="">
 				<span>GitHub</span>
@@ -311,6 +335,7 @@ function leave():void {
 				<path v-else d="M16 9l5 6m0-6l-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
 			</svg>
 		</button>
+		<HudBench v-if="hud.bench && !setupAsked" :hud="hud" :kind="hud.bench" />
 	</div>
 	<template v-else>
 		<KindlingView :key="hud.boots" :hud="hud" :sceneID="sceneID" />
@@ -503,7 +528,7 @@ function leave():void {
 
 /*
  * The scene picker fills the screen: the title large in the top left, the scenes as a row of slanted banners along the bottom
- * (any number fit: the hovered one widens), and the mind's pill under them.
+ * (any number fit: the hovered one widens), and and the mind's pill under them.
  */
 .column.stage {
 	--pad-x: clamp(20px, 4vw, 72px);
@@ -735,7 +760,8 @@ function leave():void {
 	gap: 8px;
 }
 
-.links a {
+.links a,
+.links button {
 	display: flex;
 	align-items: center;
 	gap: 6px;
@@ -770,29 +796,34 @@ function leave():void {
 	justify-content: center;
 }
 
-.links a:hover {
+.links a:hover,
+.links button:hover {
 	background: var(--gold);
 	transform: translateY(-2px);
 }
 
-.links a:active {
+.links a:active,
+.links button:active {
 	transform: none;
 }
 
-.links a:focus-visible {
+.links a:focus-visible,
+.links button:focus-visible {
 	outline: var(--line-thin) solid var(--gold-deep);
 	outline-offset: 2px;
 }
 
 /* Where room is short, every chip is its logo alone; its name stays for screen readers, and its title for a pointer. */
 @media (max-width: 1000px), (max-height: 500px) {
-	.links a {
+	.links a,
+	.links button {
 		aspect-ratio: 1;
 		padding: 0;
 		justify-content: center;
 	}
 
-	.links a span {
+	.links a span,
+	.links button span {
 		position: absolute;
 		width: 1px;
 		height: 1px;
@@ -855,6 +886,28 @@ function leave():void {
 .music:focus-visible {
 	outline: var(--line-thin) solid var(--gold-deep);
 	outline-offset: 2px;
+}
+
+.links button {
+	font: inherit;
+	font-size: 15px;
+	font-weight: 700;
+	cursor: pointer;
+}
+
+.links .gauge {
+	width: 22px;
+	height: 15px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2.2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.links .gauge circle {
+	fill: currentColor;
+	stroke: none;
 }
 
 @media (max-width: 700px) {

@@ -1,4 +1,8 @@
-/** Testing-only URL flags (`player` `ai` `stats`) and the agent camera: a `view` shot, a `focus` expression, a `zoom`. */
+/**
+ * Testing-only URL flags (`player` `ai` `stats` `setup`, a `bench` link) and the agent camera: a `view` shot, a `focus`
+ * expression, a `zoom`.
+ */
+import type { BenchKind } from '../director/bench';
 import { PLAYER_MODES, type PlayerMode, type Prefs } from '../prefs';
 import type { ViewPose } from './view-persist';
 
@@ -110,6 +114,67 @@ export function readURLMinFps(search = window.location.search):number | undefine
 export function readURLStats(search = window.location.search):boolean {
 	const q = new URLSearchParams(search);
 	return parseURLBool(q.has('stats') ? (q.get('stats') ?? '') : null) ?? false;
+}
+
+/** Testing-only `setup=1`: the init screen comes first, even once setup was done, then whatever else the link opens. */
+export function readURLSetup(search = window.location.search):boolean {
+	const q = new URLSearchParams(search);
+	return parseURLBool(q.has('setup') ? (q.get('setup') ?? '') : null) ?? false;
+}
+
+/** This page's link with `setup=1` added, so the init screen comes first and the rest of the query after it. */
+export function setupHref():string {
+	const url = new URL(window.location.href);
+	url.searchParams.set('setup', '1');
+	return `${url.pathname}${url.search}`;
+}
+
+export function clearURLSetup():void {
+	replaceURL((url) => url.searchParams.delete('setup'));
+}
+
+/** Each bench by its word in a `bench` link. */
+const BENCH_WORDS:{ readonly [word:string]:BenchKind } = { director: 'arc', selector: 'decision', master: 'gamemaster' };
+/** A bench link's params: the bench, then the settings of its bar. */
+const BENCH_KEYS = ['bench', 'seed', 'temp', 'format', 'runs', 'think-cap', 'quick'] as const;
+
+/** The settings of a bench's bar as a link writes them; one the bench has not is left out. */
+export interface URLBenchSettings {
+	seed:string;
+	temp?:string;
+	format?:string;
+	runs:string;
+	'think-cap'?:string;
+	quick:string;
+}
+
+/** Testing `bench=director|selector|master`: the bench panel the page opens with; none for any other word. */
+export function readURLBench(search = window.location.search):BenchKind | undefined {
+	const word = new URLSearchParams(search).get('bench') ?? '';
+	return Object.hasOwn(BENCH_WORDS, word) ? BENCH_WORDS[word] : undefined;
+}
+
+/** Keeps the open bench and its bar's settings in the query, so the address bar links to what is on screen. */
+export function writeURLBench(kind:BenchKind, settings:URLBenchSettings):void {
+	replaceURL((url) => {
+		dropURLBench(url);
+		url.searchParams.set('bench', Object.keys(BENCH_WORDS).find((word) => BENCH_WORDS[word] === kind) ?? kind);
+		for (const [key, value] of Object.entries(settings)) {
+			if (value !== undefined) {
+				url.searchParams.set(key, value);
+			}
+		}
+	});
+}
+
+export function clearURLBench():void {
+	replaceURL(dropURLBench);
+}
+
+function dropURLBench(url:URL):void {
+	for (const key of BENCH_KEYS) {
+		url.searchParams.delete(key);
+	}
 }
 
 export function writeURLSession(session:string):void {

@@ -725,6 +725,7 @@ export class Runners<TEntity> {
 			stepEnded: (step, result) => internalsOf(director).features.forEach((feature) => feature.stepEnded(runner(), step, result)),
 			isThingValue: (thing, name) => director.values.getSpec(thing, name) !== undefined,
 			featuresLetCommand: (character) => internalsOf(director).features.some((feature) => feature.canCommand(runner(), character)),
+			logError: (message) => director.log({ name: runner().id, message, error: true }),
 			kit,
 			laws: spec.laws,
 			maxLaws: spec.maxLaws,
@@ -741,6 +742,7 @@ export class Runners<TEntity> {
 				const live = director.getModel(mind.setting('model'));
 				return {
 					run: live?.run ?? NO_MODEL,
+					idleWhile: live?.idleWhile ?? ((work) => work),
 					vision: live?.vision ?? false,
 					contextTokens: live?.slotContext(),
 					tokens: live?.slots.tokens ?? NO_TOKENS,

@@ -1,7 +1,6 @@
 import { computed, reactive, ref } from 'vue';
 import { trainedOnArcDirector } from 'arc-director';
 import { sumBy } from 'arc-director/utils';
-import type { BenchKind } from '../director/bench';
 import {
 	BROWSER_MODELS,
 	JOB_PREFS,
@@ -38,7 +37,7 @@ import {
 	type ServerKind,
 	type SpeechJob,
 } from '../director/inference';
-import { quickBench } from '../director/quick-bench';
+import { quickBench, type RankKind } from '../director/quick-bench';
 import { LOAD_PREFS, isCustomServerID, prefs, setPrefs, type InferenceKind } from '../prefs';
 import type { HudModelOption, SettingsDraft } from './hud-model';
 
@@ -78,7 +77,7 @@ export interface PickRow {
 	/** On how many linked devices. */
 	devices?:number;
 	/** The quick bench that ranks it. */
-	rank?:BenchKind;
+	rank?:RankKind;
 	/** The server's model behind it, as the server lists it. */
 	option?:HudModelOption;
 	/** The browser model behind it, for its Cancel and delete. */
@@ -134,7 +133,7 @@ function withPicked(models:HudModelOption[], picked:string):HudModelOption[] {
 }
 
 /** `models` with those a quick bench ranked first, best first; the rest after, as they were. */
-function ranked(kind:BenchKind, models:HudModelOption[]):HudModelOption[] {
+function ranked(kind:RankKind, models:HudModelOption[]):HudModelOption[] {
 	const scores = quickBench.scores[kind];
 	const benched = models.filter((m) => scores[m.id]).sort((a, b) => scores[b.id].score - scores[a.id].score);
 	return [...benched, ...models.filter((m) => !scores[m.id])];
@@ -338,7 +337,7 @@ export function useModelPicks(action:PickerAction, active:()=>string) {
 		return browserRow(m.model, m.label, m.downloadGB, on, choose, { recommended: true, pinned: true, disabled: false });
 	}
 
-	function serverRow(m:HudModelOption, on:boolean, rank:BenchKind | undefined, choose:()=>void):PickRow {
+	function serverRow(m:HudModelOption, on:boolean, rank:RankKind | undefined, choose:()=>void):PickRow {
 		const slash = m.id.lastIndexOf('/');
 		return {
 			key: m.id,

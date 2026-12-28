@@ -2392,6 +2392,26 @@ describe('a reply merged into the program under way', () => {
 		director.dispose();
 	});
 
+	it('logs a free step beside it that throws, and fails only that step', async () => {
+		const { director, keeper, at } = await setup();
+		class Jam extends lib.Feature<string> {
+			public override stepStarts(by:unknown, step:{ verb:string }):void {
+				if (step.verb === 'remember') {
+					throw new Error('jammed');
+				}
+			}
+		}
+		const logged:string[] = [];
+		director.addFeature(new Jam()).onLog((entry) => (entry.error ? logged.push(entry.message) : undefined));
+		void keeper.enact(arc('wait(seconds=30) ; examine(Well)', director));
+		await at(10);
+		void keeper.enact(arc('remember("the Well is old") ; wait(seconds=30) ; examine(Well)', director));
+		await at(12);
+		assert.ok(logged.some((message) => message.startsWith('remember threw: Error: jammed')), logged.join('\n'));
+		assert.equal(await at(32), 'examine(target=Well)');
+		director.dispose();
+	});
+
 	it('replaces it with a reply that starts elsewhere', async () => {
 		const { director, keeper, at } = await setup();
 		void keeper.enact(arc('wait(seconds=30) ; examine(Well)', director));

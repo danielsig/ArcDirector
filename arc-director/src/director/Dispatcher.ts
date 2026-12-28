@@ -909,7 +909,9 @@ export class Dispatcher<TEntity> {
 			const who = step.args.who;
 			const isJudged = i >= stood.length;
 			const named = authority instanceof Collective ? evaluateWho(who, catalog!, authority) : this.charactersIn(who, catalog);
-			const isMade = (who.match(/\w+/g) ?? []).some((word) => this.isMaking(program.slice(0, i), word));
+			// Whom an earlier step makes, tags or binds (`let raiders = spawn(…)`) is known only as the program runs.
+			const before = program.slice(0, i);
+			const isMade = (who.match(/\w+/g) ?? []).some((word) => this.isMaking(before, word) || before.some((earlier) => earlier.let === word));
 			if (isJudged && named.length === 0 && !isMade && !groups.some((group) => who.includes(group))) {
 				return showNamingText(noUnitReason(who, catalog), (id) => owner.mind?.nameOf(id) ?? id);
 			}

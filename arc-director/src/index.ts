@@ -34,7 +34,7 @@ export type { Arc, CountMap, Step, StepArg } from './arc/arc-types.js';
 export { arcSteps, firstStep, isArc } from './arc/arc-types.js';
 export { ArcError, BlockedArcError } from './arc/arc-types.js';
 export { Channel } from './arc/Channel.js';
-export { VerbRegistry, STOCK_VERBS, STOCK_MOVE_VERBS, STOCK_ITEM_VERBS, STOCK_TRADE_VERBS, STOCK_HOLDER_VERBS, STOCK_MIND_VERBS, STOCK_ARC_VERBS, CHOOSE_VERB, GROUP_VERB, PASS_VERB, STOCK_VERB_DEFS, MIND_ONLY_VERBS, type StockVerb, type VerbArgMap } from './arc/stock-verbs.js';
+export { VerbRegistry, STOCK_VERBS, STOCK_MOVE_VERBS, STOCK_ITEM_VERBS, STOCK_TRADE_VERBS, STOCK_HOLDER_VERBS, STOCK_MIND_VERBS, STOCK_ARC_VERBS, CHOOSE_VERB, GROUP_VERB, PASS_VERB, STOCK_VERB_DEFS, MIND_ONLY_VERBS, type StockVerb, type VerbArgMap, type VerbDef } from './arc/stock-verbs.js';
 export type { ArgCheck, ArgConstraint, ArgPath } from './arc/constraints.js';
 export { replySchema, verbHelp } from './arc/schema.js';
 export { DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, MAX_ARC_DEPTH, validateArc } from './arc/validate.js';
@@ -174,11 +174,11 @@ export { GenreFeature, STOCK_MOBA_VERB_DEFS, STOCK_RPG_VERB_DEFS } from './genre
 export { ModelRegistry, type LiveModel } from './director/model-registry.js';
 export { ModelRole } from './director/ModelRole.js';
 export { DEFAULT_BATCH_WAIT, DEFAULT_MAX_PARALLEL, ModelProvider, type ModelSpec, type ProvidedModel, type ProviderConfig } from './director/ModelProvider.js';
-export { ModelSlots, URGENT, type LeaseClaim, type ModelChat, type ModelRun } from './director/ModelSlots.js';
+export { ModelSlots, URGENT, type LeaseClaim, type ModelChat, type ModelLeases, type ModelRun } from './director/ModelSlots.js';
 export { TokenRatio } from './inference/TokenRatio.js';
 export { emptyInferClock } from './director/director-types.js';
 export type {
-	ArcRunnerOptions, ArcRunnerSpec, Condition, Duration, InferClock, StockVerbArgs, StockVerbName, VerbArgs, VerbGate, AliasPart, VerbAlias,
+	ArcRunnerOptions, ArcRunnerSpec, Condition, DirectorLog, Duration, InferClock, StockVerbArgs, StockVerbName, VerbArgs, VerbGate, AliasPart, VerbAlias,
 } from './director/director-types.js';
 
 export type { CrowdSettings, MoveOpts, ServingSpot } from './world/mover.js';

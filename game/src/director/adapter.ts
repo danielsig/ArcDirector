@@ -17,6 +17,7 @@ import {
 	type Mind,
 	type ModelSpec,
 	type RegionSpec,
+	type Sampling,
 	type SpeechUtterance,
 	type VoicedLine,
 } from 'arc-director';
@@ -127,7 +128,7 @@ export function addModels<TEntity>(director:ArcDirector<TEntity>, p:Prefs = pref
 
 /**
  * How the game's minds think, whatever world they are in: the menu's models (LM Studio's or the browser's), its arc
- * format, and repairs. Play and the arc bench share it; a bench samples as each model's makers say.
+ * format, and repairs. Play and the arc bench share it; a bench samples as each model's makers say, with its own settings over theirs.
  */
 export function addReasoning<TEntity>(director:ArcDirector<TEntity>, p:Prefs = prefs(), sampling:SamplingSource = 'menu'):ArcDirector<TEntity> {
 	return addModels(director, p, sampling)
@@ -140,9 +141,9 @@ export function addReasoning<TEntity>(director:ArcDirector<TEntity>, p:Prefs = p
  */
 export const XAI = { name: 'xai', baseURL: '/xai', timeoutMs: 600_000, maxTokens: 16384, enableReasoning: true };
 
-/** As {@link addReasoning}, with xAI's `id` as every model, as the benches set it beside the local ones. */
-export function addXAIReasoning<TEntity>(director:ArcDirector<TEntity>, id:string, p:Prefs = prefs()):ArcDirector<TEntity> {
-	const main:ModelSpec = { id, reasoning: true, maxParallel: p.maxParallel || undefined, batchWait: p.batchThoughts ? 5 : 0 };
+/** As {@link addReasoning}, with xAI's `id` as every model, sampling with `sampling` over its own, as the benches set it beside the local ones. */
+export function addXAIReasoning<TEntity>(director:ArcDirector<TEntity>, id:string, p:Prefs = prefs(), sampling:Sampling = {}):ArcDirector<TEntity> {
+	const main:ModelSpec = { id, reasoning: true, sampling, maxParallel: p.maxParallel || undefined, batchWait: p.batchThoughts ? 5 : 0 };
 	return director
 		.addHttp({ ...XAI, models: { main, quick: { ...main, reasoning: false }, local: { ...main, reasoning: false } } })
 		.withMind({ arcFormat: p.arcFormat, repairRetries: ARC_RETRY_CAP, repairPerStep: true, repairUnknownFields: true });

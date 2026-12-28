@@ -172,4 +172,21 @@ describe('think_for_yourself', () => {
 		assert.deepEqual([(await turned as { status:string }).status, bob.lastResult?.reason], ['failed', 'too many think for themselves now']);
 		director.dispose();
 	});
+
+	it('ends a line a unit was saying as the step ends, its mind gone', async () => {
+		const { director, log, replies, order } = await stage();
+		director.withTalk({ inRange: () => true, others: (id) => ['Ann', 'Bob', 'Cy'].filter((other) => other !== id) });
+		replies.Bob = 'go_to(Well)';
+		const bob = director.character('Bob')!;
+		const orders = order('Bob', 'think_for_yourself(within=2)');
+		await ticksUntil(director, () => log.includes('Bob go_to Well'));
+		let ended:string | undefined;
+		void director.getTalk()!.speak(bob, { verb: 'say', args: { text: 'The key is under the stone by the well, past the mill, over the bridge.' } })
+			.then((result) => (ended = result.verb), (err:Error) => (ended = err.message));
+		await ticksUntil(director, () => !bob.thinksForItself);
+		await orders;
+		await ticksUntil(director, () => ended !== undefined);
+		assert.equal(ended, 'say');
+		director.dispose();
+	});
 });

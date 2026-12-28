@@ -79,7 +79,7 @@ export class SceneWorldbuilding implements Worldbuilding<string> {
 		if (this._spec.kinds?.[kind]?.type !== 'character') {
 			return this.put(id, at, kind);
 		}
-		this._world.place(id, at.point, {});
+		this._world.place(id, at.point, { kind });
 		this.turn(id, at);
 		return { ok: true, undo: () => this._world.remove(id) };
 	}

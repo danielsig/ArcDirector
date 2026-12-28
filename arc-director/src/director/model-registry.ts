@@ -5,7 +5,7 @@ import { MAX_CHAT_OPTIONS, ModelSystemOne, type PickChat, type PickTurn } from '
 import { DEFAULT_MAX_OPTIONS_PER_PICK } from '../character/choice.js';
 import { emptyInferClock, type DirectorLog, type InferClock } from './director-types.js';
 import { isChatModel, type ModelProvider, type ProvidedModel } from './ModelProvider.js';
-import { URGENT, type ModelChat, type ModelRun } from './ModelSlots.js';
+import { URGENT, type ModelChat, type ModelLeases, type ModelRun } from './ModelSlots.js';
 import { compact, uniq } from '../utils/collections.js';
 import { ModelRole } from './ModelRole.js';
 
@@ -13,7 +13,7 @@ import { ModelRole } from './ModelRole.js';
 const SYSTEM_ONE_REST_MS = 30_000;
 
 /** A model as a director thinks with it: as its provider answered it, with leases on its slots (`ModelSlots.on`) logged here. */
-export type LiveModel = ProvidedModel & { chat:ModelChat; run:ModelRun };
+export type LiveModel = ProvidedModel & ModelLeases;
 
 /** What a System One answered: the choice it named, if one did, by whom, and why each before it did not. */
 export interface PickAnswer {
@@ -102,6 +102,15 @@ export class ModelRegistry {
 
 	public get defaultSystemOne():ModelRole {
 		return this._defaultSystemOne;
+	}
+
+	/**
+	 * Whether this director asks any model now: a thought, a pick or a check running or waiting for a slot, short of a
+	 * thought waiting on the world to see how its steps go (`ModelLeases.idleWhile`). A host whose world waits for its
+	 * minds (a turn-based game, a bench) holds still while it is.
+	 */
+	public get isBusy():boolean {
+		return this.roles.some((role) => this.exact(role)?.isBusy());
 	}
 
 	/** Every role, on whichever provider holds it. */

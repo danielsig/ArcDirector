@@ -18,6 +18,7 @@ import {
 	type ModelInfo,
 	type HttpConfig,
 	type ModelSpec,
+	type Sampling,
 } from 'arc-director';
 import { sumBy, upperFirst } from 'arc-director/utils';
 import { LLAMA_ROOT, LM_STUDIO_ROOT } from './server-roots';
@@ -133,10 +134,10 @@ export function decisionModelOf(p:Pick<Prefs, 'inference' | 'systemOne' | 'decis
 }
 
 /**
- * How a model picks its tokens: its makers' settings with the menu's temperature, as in play, or its makers' alone, as
- * a bench runs every model so their scores compare.
+ * How a model picks its tokens: its makers' settings with the menu's temperature, as in play, or with the settings given
+ * over them (none for the makers' own), as a bench runs every model so their scores compare.
  */
-export type SamplingSource = 'menu' | 'makers';
+export type SamplingSource = 'menu' | Sampling;
 
 /** Whether NPCs think in the browser: it is picked, and so is a model there. */
 export function thinksInBrowser(p:Pick<Prefs, 'inference' | 'browserModel'>):boolean {
@@ -161,7 +162,7 @@ export function menuModel(p:Prefs, sampling:SamplingSource = 'menu'):Pick<ModelS
 		reasoningEffort: p.reasoningEffort || undefined,
 		reasoning: p.reasoningBudget !== 0,
 		reasoningBudget: p.reasoningBudget > 0 ? p.reasoningBudget : undefined,
-		sampling: sampling === 'menu' ? { temperature: p.temperature } : undefined,
+		sampling: sampling === 'menu' ? { temperature: p.temperature } : sampling,
 		batchWait: p.batchThoughts ? 5 : 0,
 	};
 }
@@ -187,7 +188,7 @@ const playLMStudio = newLMStudio();
 
 /**
  * LM Studio running the menu's models, all but Skaldic Laya, which runs in the browser beside it: the one the game plays
- * on, or one of its own for a bench, sampling as the makers say.
+ * on, or one of its own for a bench, sampling as it is told.
  */
 export function menuLMStudio(p:Prefs, sampling:SamplingSource = 'menu'):LMStudio {
 	return (sampling === 'menu' ? playLMStudio : newLMStudio()).configure({ models: serverRoles(p, sampling) });

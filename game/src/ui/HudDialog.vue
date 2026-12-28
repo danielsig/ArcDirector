@@ -9,10 +9,13 @@ const props = withDefaults(defineProps<{
 	title:string;
 	/** Panel width in pixels, before it narrows to the screen. */
 	width?:number;
+	/** Panel height in pixels at most, before it shortens to the screen. */
+	height?:number;
 	closeLabel?:string;
 	from?:HTMLElement | null;
 }>(), {
 	width: 640,
+	height: 720,
 	closeLabel: 'Close',
 	from: null,
 });
@@ -49,7 +52,7 @@ function animate(el:Element, done:()=>void, open:boolean):void {
 				class="panel"
 				role="dialog"
 				:aria-label="title"
-				:style="{ width: `min(${width}px, 92vw)` }"
+				:style="{ width: `min(${width}px, 92vw)`, maxHeight: `min(${height}px, 86vh)` }"
 				@click.stop
 			>
 				<header class="head">
@@ -79,7 +82,6 @@ function animate(el:Element, done:()=>void, open:boolean):void {
 }
 
 .panel {
-	max-height: min(720px, 86vh);
 	display: flex;
 	flex-direction: column;
 	color: var(--ink);

@@ -414,9 +414,12 @@ export function pickSingleChatModel(
 	return maxBy(pool, (m) => modelGrade(m.id))?.id;
 }
 
+/** Catalog addresses that answered 404: a server without LM Studio's own routes is not asked for them again. */
+const NOT_FOUND = new Set<string>();
+
 function catalogURLs(root:string):string[] {
 	const r = root.replace(/\/+$/, '');
-	return [`${r}/api/v1/models`, `${r}/api/v0/models`, `${r}/v1/models`];
+	return [`${r}/api/v1/models`, `${r}/api/v0/models`, `${r}/v1/models`].filter((url) => !NOT_FOUND.has(url));
 }
 
 /** Native `/api/v0/models` includes `state`; `/v1/models` often does not. */
@@ -434,6 +437,9 @@ export async function fetchModelCatalog(
 				signal: AbortSignal.timeout(timeoutMs),
 			});
 			if (!res.ok) {
+				if (res.status === 404) {
+					NOT_FOUND.add(url);
+				}
 				continue;
 			}
 			const list = asModelList(await res.json());

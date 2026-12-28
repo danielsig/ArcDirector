@@ -504,7 +504,8 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		return { ok: true, nearby };
 	}
 
-	public say(speakerID:string, text:string, to?:SayTo, timestamp = 0, as?:SayTone):SayResult {
+	/** `speakerID` says `text`, to `to` or whomever it addresses, at game time `timestamp` (default now). */
+	public say(speakerID:string, text:string, to?:SayTo, timestamp = this.attached ? this.director.time : 0, as?:SayTone):SayResult {
 		const spoken = text.trim();
 		if (!spoken) {
 			return { status: 'failed', verb: 'say', reason: 'nothing to say' };
@@ -646,7 +647,7 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 	 * An offer `speakerID` makes aloud (`offer`), told as `event`: to whom it is `to`, else to everyone who makes out its
 	 * words. It wakes them as a line would ({@link wakes}): one to them at once, an open one at most once a cooldown.
 	 */
-	public offered(speakerID:string, to:string | undefined, event:MindEvent, timestamp = 0):void {
+	public offered(speakerID:string, to:string | undefined, event:MindEvent, timestamp = this.attached ? this.director.time : 0):void {
 		const targets = to === undefined ? [] : [to];
 		const reached = new Set<ArcRunner<TEntity>>();
 		const hearers = to === undefined ? this.hearers(speakerID, []).filter((id) => this.clearHere(speakerID, id)) : targets;
@@ -1004,12 +1005,15 @@ export class TalkFeature<TEntity = unknown> extends Feature<TEntity> {
 		const seconds = said.status === 'ok' ? await said.lasts : undefined;
 		const voiced = seconds ? await runner.execute?.({ verb: 'wait', args: { seconds } }, runner.body) : undefined;
 		const result:SayResult = { ...said, ...seconds === undefined ? {} : { lasts: seconds }, ...voiced && voiced.status !== 'ok' ? { status: voiced.status } : {} };
-		if (mind && said.status === 'ok' && text) {
-			const spoken = this.spoken(mind);
+		// Kept by the mind it speaks for once the line is said: the one it spoke for may have gone meanwhile (its own mind, as
+		// `think_for_yourself` ended), and what that one held moved to the mind that thinks for it now.
+		const keeper = runner.isVoice ? runner.mind : undefined;
+		if (keeper && said.status === 'ok' && text) {
+			const spoken = this.spoken(keeper);
 			spoken.said = [...spoken.said, { gist: gistOf(text), text, heard: new Set(result.heard ?? []) }].slice(-SAID_CAP);
 			const as = typeof step.args.as === 'string' ? step.args.as : undefined;
-			const feeling = this.feelingOf(mind.thinkThread());
-			mind.memory.noteConversation({ speakerID: mind.thinkThread(), to: result.to ?? [], text,...as ? { as } : {}, ...feeling ? { feeling } : {} });
+			const feeling = this.feelingOf(keeper.thinkThread());
+			keeper.memory.noteConversation({ speakerID: keeper.thinkThread(), to: result.to ?? [], text,...as ? { as } : {}, ...feeling ? { feeling } : {} });
 		}
 		return result;
 	}

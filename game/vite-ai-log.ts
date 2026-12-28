@@ -16,7 +16,7 @@ function readBody(req:IncomingMessage):Promise<string> {
 	});
 }
 
-/** Stores the AI log rows a page posts (`ai-log-sink.ts`) in `<repo>/logs/ai`, a file per game (each scene start, restart or load), so a reload loses none. */
+/** Stores the AI log rows a page posts (`ai-log-sink.ts`) in `<repo>/logs/ai`, a file per game (each scene start, restart or load) and per model a bench runs, so a reload loses none. */
 export function aiLogPlugin():Plugin {
 	const logs = new AiLogStore();
 	return {

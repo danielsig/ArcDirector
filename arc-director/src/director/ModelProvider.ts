@@ -95,6 +95,8 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 	private readonly _specs = new Map<string, ModelSpec>();
 	private readonly _models = new Map<string, ProvidedModel>();
 	private readonly _lookups = new WeakMap<ModelSpec, Promise<ProvidedModel>>();
+	/** The catalog being asked for, while it is: every role looked up meanwhile reads the same answer. */
+	private _listing:Promise<ModelInfo[]> | undefined;
 	private readonly _slots = new Map<string, ModelSlots>();
 	/** Each director it is on. */
 	private readonly _watchers = new Set<(role:string)=>void>();
@@ -217,7 +219,10 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 
 	private async lookUp(role:string, own:ModelSpec):Promise<ProvidedModel> {
 		const spec = { ...this.defaults, ...own };
-		const catalog = await this.catalog();
+		this._listing ??= this.catalog().finally(() => {
+			this._listing = undefined;
+		});
+		const catalog = await this._listing;
 		const id = spec.id ? findModel(catalog, spec.id)?.id ?? spec.id : this.defaultID(catalog, role);
 		if (!id) {
 			throw new Error(`ArcDirector: no model on ${this.name}`);

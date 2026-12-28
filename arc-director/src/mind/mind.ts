@@ -308,6 +308,8 @@ export type Setting<K extends keyof MindSettings> = K extends keyof typeof MIND_
 export type MindModel = {
 	/** A lease on one of its slots for a whole thought: every request of it goes through the lease's chat. */
 	run:ModelRun;
+	/** What a thought awaits inside its lease that waits on the world, not the model: see `ModelLeases.idleWhile`. */
+	idleWhile:<T>(work:Promise<T>)=>Promise<T>;
 	/** Whether it takes image parts: `see_map` is offered only to a mind whose model does. */
 	vision:boolean;
 	/** Tokens one request may fill, when known: its slot's share of the model's context window. */
@@ -641,6 +643,8 @@ export class Mind<TEntity = unknown> {
 	/** Its last asked prompt's hash, elapsed times left out, and whether the thought under way was skipped for it. */
 	private _lastPrompt:number | undefined;
 	private _skipped = false;
+	/** How many times the thought under way sent its reply back to be repaired. */
+	private _repairs = 0;
 	/** Where the thought under way hands its reply's steps as they are written, while its voice enacts what it writes. */
 	private _stream:ReturnType<ArcRunner['stream']> | undefined;
 	/** Set while the thought under way can send its reply back: takes a step of it that failed as it ran, to repair. */
@@ -1209,8 +1213,9 @@ export class Mind<TEntity = unknown> {
 				this._deps.queue?.enqueueMajor(this.id, false, unread.kind);
 			}
 			if (started) {
-				this.showThought({ kind: 'end', arc: signal?.aborted ? undefined : arc ?? undefined, error, ...this._skipped ? { skipped: true } : {} });
+				this.showThought({ kind: 'end', arc: signal?.aborted ? undefined : arc ?? undefined, error, ...this._skipped ? { skipped: true } : {}, ...this._repairs > 0 ? { repairs: this._repairs } : {} });
 				this._skipped = false;
+				this._repairs = 0;
 				this.memory.thoughtEnded();
 			}
 		}
@@ -1921,6 +1926,7 @@ export class Mind<TEntity = unknown> {
 				throw new RejectedParts(failed);
 			}
 			repairsLeft -= 1;
+			this._repairs += 1;
 			sentBack = true;
 			const lines = failed.map((part) => ({ label: partLabel(part), reason: part.reason, line: format === 'text' ? failedPart(reply, part.at) : '' }));
 			retry(partsText(failed), this.shownSteps(kept, verbs, format), partRepairHint(lines, verbs, format, fed.length > 0));
@@ -1935,6 +1941,7 @@ export class Mind<TEntity = unknown> {
 				throw err;
 			}
 			repairsLeft -= 1;
+			this._repairs += 1;
 			// The bad reply itself is left out: a small model shown its own broken reply writes it again, word for word.
 			const called = res.toolCalls.map((call) => call.name);
 			const line = format === 'text' ? faultLine(res.content, err instanceof ArcError ? err.at : undefined) : '';
@@ -1961,6 +1968,7 @@ export class Mind<TEntity = unknown> {
 			fed.splice(from);
 			kept.splice(0, kept.length, ...fed);
 			repairsLeft -= 1;
+			this._repairs += 1;
 			const reason = result.reason ? showNamingText(result.reason, (id) => this.nameOf(id)) : 'failed';
 			answersFailure = true;
 			retry(`${step.verb}: ${reason}`, shown, failedStepHint(step.verb, reason, from > 0, format, from < at));
@@ -2207,7 +2215,8 @@ export class Mind<TEntity = unknown> {
 				// Whole, its program knows what follows each step: whether an `||` takes over from one that failed.
 				if (this._stream && repairsLeft > 0) {
 					void this._stream.finish(this.unheld(arc));
-					await this._stream.settled();
+					// The world must move on for that, a host that holds still while a model is asked too.
+					await this.thinksWith.idleWhile(this._stream.settled());
 				}
 				if (failures.length > 0) {
 					sendFailuresBack();

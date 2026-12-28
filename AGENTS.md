@@ -265,7 +265,15 @@ The game is served at `http://localhost:5173/` (Vite default). There is no path 
 | `zoom` | agent | Camera distance in meters, within the rig's range: from above 3 to the scene's `camera.maxZoom` (24 unless set: 48 in the workshop; default about 13), over the shoulder (the town) 1.4 to 7. Also `set_camera`. |
 | `min-fps` | agent | Draws per second while the window is not focused. Focused play is unchanged. Omitted stays at 3, so a background view does not burn the GPU. `0` draws every frame. A positive number is that rate. The main menu's backdrop always draws every frame. Kept when returning to Scenes. |
 | `stats` | test | `1` = render stats overlay (draw calls, triangles, geometries, textures, scene and screen memory, 30 s frame time, per-frame ms for director / simulate / render, JS heap). `render_stats` adds 600 s of per-second fps. Also readable over the control hub with the `render_stats` MCP tool. Kept when returning to Scenes. |
-| `session` | test | Client id for the control MCP hub. The page installs `window.arcControl` always; it opens a WebSocket to the hub in every scene when this is a non-empty value. On localhost an omitted one is `local`, written to the query, so every tab there has one. A second live page with the same id is renamed (`alpha-2`, `alpha-3`, …) and the query is updated. Cursor: `.cursor/mcp.json`. Claude Code: `.mcp.json`. Both run `mcp/dist/server.js`, so build it first: `pnpm --filter @arc-director/mcp build`. The dev server also keeps every game's AI log (a file per scene start, restart or load, with or without `session`), the newest 64 MB: `list_ai_logs`, and `read_ai_log` with `run` (0 = newest), so a reload loses nothing. |
+| `bench` | test | Opens a bench's panel, on the main menu or in a scene: `director` (ArcDirector Bench), `selector` (ArcSelector Bench) or `master` (ArcMaster Bench). While it is open, the panel writes its bar's settings below into the query, so the address bar links to what is on screen; closing it removes them all. A setting missing or unknown starts at its default. |
+| `seed` | test | With `bench`: the Seed, a whole number from 0. |
+| `temp` | test | With `bench`: the Temperature every model samples at, a number from 0 to 2; absent for each model's makers' own. Not on the ArcSelector Bench. |
+| `format` | test | With `bench`: the Arc format, `text` or `json` (JSON schema). Not on the ArcSelector Bench. |
+| `runs` | test | With `bench`: Runs per case, `1`, `2`, `3`, `5` or `10`. |
+| `think-cap` | test | With `bench`: the Think cap, `500`, `1000` or `none`. Not on the ArcSelector Bench. |
+| `quick` | test | With `bench`: `1` = Quick on, `0` = off. |
+| `setup` | test | `1` = the init screen first, even once setup was done; continuing drops it and opens what the rest of the query names (a `scene`, a `bench` with its settings). A bench with no model to pick links here with its own query kept. |
+| `session` | test | Client id for the control MCP hub. The page installs `window.arcControl` always; it opens a WebSocket to the hub in every scene when this is a non-empty value. On localhost an omitted one is `local`, written to the query, so every tab there has one. A second live page with the same id is renamed (`alpha-2`, `alpha-3`, …) and the query is updated. Cursor: `.cursor/mcp.json`. Claude Code: `.mcp.json`. Both run `mcp/dist/server.js`, so build it first: `pnpm --filter @arc-director/mcp build`. The dev server also keeps every game's AI log (a file per scene start, restart or load, with or without `session`) and every bench's (a file per model it runs, its entries named by case, run and seed), the newest 64 MB: `list_ai_logs`, and `read_ai_log` with `run` (0 = newest), so a reload loses nothing. |
 
 **Defaults** (when the param is omitted and nothing is stored): **`player=observer`**, **`ai=1`**. Menu **Testing** settings write both to localStorage and the URL; they survive reloads. Query params override the stored values for the fields you set.
 
@@ -303,6 +311,12 @@ http://localhost:5173/?scene=dungeon&view=8,0,40,0
 
 ```
 http://localhost:5173/?scene=combat&view=32,0,11,0
+```
+
+ArcDirector Bench on the main menu (seed 7, JSON format, no think cap, a quick check):
+
+```
+http://localhost:5173/?bench=director&seed=7&format=json&runs=3&think-cap=none&quick=1
 ```
 
 ### Testing / screenshots

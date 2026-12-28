@@ -46,6 +46,8 @@ export type SceneSpot = {
 	gold?:number;
 	/** A character's standing offers, to anyone. */
 	offers?:{ give:CountMap; get:CountMap }[];
+	/** Whether a character of the others has a mind: one a gamemaster can tell and command. It thinks only when a scene asks it to. */
+	hasMind?:boolean;
 	/** What `examine` tells of it. Default: nothing out of the ordinary. */
 	description?:string;
 	/**
@@ -197,7 +199,7 @@ const MARKS = ['🔴', '🔵', '🟢', '🟡', '🟣', '🟠', '🟤', '⚫', '�
  */
 export class SceneWorld implements HostWorld<string> {
 	public readonly scene:Scene;
-	/** Lines spoken, with who heard them. */
+	/** Lines spoken, with who heard them; a line heard over a relay once more, as its listener made it out (`via`). */
 	public readonly said:SpeechUtterance[] = [];
 	/** What uses made true (`VaultDoor open`). */
 	public readonly flags = new Set<string>();

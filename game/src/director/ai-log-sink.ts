@@ -1,4 +1,5 @@
 import type { AiLogPost, AiLogRow, AiLogRun } from '@arc-director/control';
+import type { DirectorLog } from 'arc-director';
 import { readURLSession } from '../engine/url-view';
 import type { HudAiLogEntry } from '../ui/hud-model';
 import type { GameHost } from './adapter';
@@ -28,6 +29,22 @@ function store(post:AiLogPost):void {
 		headers: { 'content-type': 'application/json' },
 		body,
 	})).then(() => undefined, () => undefined);
+}
+
+/**
+ * A run of the AI log named `scene` that only the dev server keeps, with nothing on show: a bench's. Hand it each entry
+ * of a director's `onLog`; it stores them as {@link pushLog} does.
+ */
+export function storedLog(scene:string):(entry:DirectorLog)=>void {
+	const run = aiLogRun(scene);
+	let seq = 0;
+	return (entry) => {
+		if (entry.isQuestion) {
+			return;
+		}
+		seq += 1;
+		store({ run, row: aiLogRow({ ...entry, seq }), schema: entry.schema });
+	};
 }
 
 export function pushLog(

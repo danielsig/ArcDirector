@@ -113,6 +113,8 @@ export type RunnerDeps<TEntity = unknown> = {
 	isThingValue?:(id:string, name:string)=>boolean;
 	/** Whether a feature lets it order `character` (`Feature.canCommand`): a thing at work its user, a staff's hex its target where the game says. */
 	featuresLetCommand?:(character:Character<TEntity>)=>boolean;
+	/** Logs what broke in a step of its that nothing awaits (one run beside its program), for whoever wrote the code. */
+	logError?:(message:string)=>void;
 };
 
 export type RunnerOptions<TEntity = unknown> = RunnerDeps<TEntity> & {
@@ -222,6 +224,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 	private readonly _move:RunnerDeps['move'];
 	private readonly _aimGroup:RunnerDeps['aimGroup'];
 	private readonly _stepStarts:RunnerDeps['stepStarts'];
+	private readonly _logError:RunnerDeps['logError'];
 	private readonly _stepEnded:RunnerDeps['stepEnded'];
 	private readonly _walkToGroup:RunnerDeps['walkToGroup'];
 	private readonly _getRequiredChannels:RunnerDeps['getRequiredChannels'];
@@ -326,6 +329,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 		this._move = opts.move;
 		this._aimGroup = opts.aimGroup;
 		this._stepStarts = opts.stepStarts;
+		this._logError = opts.logError;
 		this._stepEnded = opts.stepEnded;
 		this._walkToGroup = opts.walkToGroup;
 		this._getRequiredChannels = opts.getRequiredChannels;
@@ -1114,7 +1118,12 @@ export abstract class ArcRunner<TEntity = unknown> {
 				internalsOf(this.mind!).stepFailed(failed, step);
 			}
 		};
-		const result = await runArc(arc, (step, signal) => (step.verb === 'wait' ? Promise.resolve({ status: 'ok', verb: 'wait' }) : this.doStep(step, this.body, !!step.granted, signal)), { session: this.session({ onStepFailed, from }) });
+		// Nothing awaits it to hear of a step that throws: that one fails, and what broke is logged for whoever wrote it.
+		const run = (step:Step, signal?:AbortSignal):Promise<ArcResult> => this.doStep(step, this.body, !!step.granted, signal).catch((err:unknown) => {
+			this._logError?.(`${step.verb} threw: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
+			return { status: 'failed', verb: step.verb, reason: 'it could not be done' };
+		});
+		const result = await runArc(arc, (step, signal) => (step.verb === 'wait' ? Promise.resolve({ status: 'ok', verb: 'wait' }) : run(step, signal)), { session: this.session({ onStepFailed, from }) });
 		if (this.isVoice) {
 			this.talk()?.forgetReplies(this);
 			this.mind!.ingestResult(result, result.status !== 'ok');

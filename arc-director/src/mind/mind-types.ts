@@ -29,8 +29,11 @@ export type ThoughtEvent =
 	| { kind:'tool'; who:string; tool:string; args:string }
 	/** The model's reply would not do, and it is being asked again: why. */
 	| { kind:'retry'; who:string; reason:string }
-	/** The thought ended: with the Arc it chose, with the `error` that ended it, or with neither, cut short by a newer one. */
-	| { kind:'end'; who:string; arc?:Arc; error?:string; skipped?:boolean }
+	/**
+	 * The thought ended: with the Arc it chose, with the `error` that ended it, or with neither, cut short by a newer one.
+	 * `repairs`: how many times its reply was sent back to be written again, when it was.
+	 */
+	| { kind:'end'; who:string; arc?:Arc; error?:string; skipped?:boolean; repairs?:number }
 	/** `who` ordered the characters `to` to run `arc`; `text` is that arc as Arc text. */
 	| { kind:'command'; who:string; to:string[]; arc:Arc; text:string };
 

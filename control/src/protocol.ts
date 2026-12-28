@@ -37,7 +37,7 @@ export type AiLogRow = {
 	schema?:string;
 };
 
-/** A run of the AI log: one per game a page boots (a scene's start, restart or load). */
+/** A run of the AI log: one per game a page boots (a scene's start, restart or load), and one per model a bench runs, named in `scene` by the bench and the model. */
 export type AiLogRun = {
 	session:string;
 	scene:string;

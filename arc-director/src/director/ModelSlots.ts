@@ -21,6 +21,20 @@ export interface LeaseClaim {
 	cancel?:()=>void;
 }
 
+/** Leases on a model's slots ({@link ModelSlots.on}). */
+export interface ModelLeases {
+	run:ModelRun;
+	/** One request, as a lease of its own. */
+	chat:ModelChat;
+	/** Whether a lease runs or waits for a slot now, short of one whose work is {@link idleWhile}. */
+	isBusy:()=>boolean;
+	/**
+	 * `work`, awaited inside a lease, waits on the world and asks nothing of the model (a thought seeing how its steps go):
+	 * meanwhile that lease is not busy, so a host that holds still while a model is asked moves on, and the steps run.
+	 */
+	idleWhile:<T>(work:Promise<T>)=>Promise<T>;
+}
+
 /**
  * The priority of a System One's pick, `thinkNow` and `warmUp`: above every thought of its precedence, whose scores run
  * up to 1. Such a lease starts at once while a slot is free, and is never held for a wave.
@@ -77,7 +91,8 @@ export class ModelSlots {
 				start: () => {
 					signal?.removeEventListener('abort', drop);
 					this._running.add(lease);
-					work().then(resolve, reject).finally(() => {
+					// Work that throws before it returns frees its slot too.
+					new Promise<T>((done) => done(work())).then(resolve, reject).finally(() => {
 						this._running.delete(lease);
 						this.drain();
 					});
@@ -105,32 +120,45 @@ export class ModelSlots {
 		});
 	}
 
-	/** Leases on these slots for model `id` on `provider`, and a lone request as a lease of its own. */
-	public on(provider:InferenceProvider, id:string):{ run:ModelRun; chat:ModelChat } {
-		const run:ModelRun = (priority, work, signal, claim) => this.run(priority, () => {
-			// Its requests share one reasoning budget: each is told how much the ones before it thought, and what the last
-			// that thought was allowed.
-			let reasoningSpent = 0;
-			let lastReasoningAllowance:number | undefined;
-			return work(async (req) => {
-				const res = await provider.chat({
-					model: id,
-					...req,
-					tokens: this.tokens,
-					reasoningSpent: reasoningSpent || undefined,
-					lastReasoningAllowance,
-					signal: req.signal && signal ? AbortSignal.any([req.signal, signal]) : req.signal ?? signal,
-				});
-				this.tokens.learn({ messages: req.messages, tools: req.tools }, res.promptTokens);
-				// A reply the budget cut short spent all it was allowed, whatever the count says: 1.3 a word falls short of the
-				// tokens a stream counts.
-				const cut = !!res.truncated && !res.content;
-				reasoningSpent += Math.max(reasoningTokens(res.reasoning), cut ? res.reasoningAllowance ?? 0 : 0);
-				lastReasoningAllowance = res.reasoningAllowance ?? lastReasoningAllowance;
-				return res;
+	/** Leases on these slots for model `id` on `provider`. */
+	public on(provider:InferenceProvider, id:string):ModelLeases {
+		let leases = 0;
+		let idle = 0;
+		const idleWhile = <T>(work:Promise<T>):Promise<T> => {
+			idle += 1;
+			return work.finally(() => {
+				idle -= 1;
 			});
-		}, signal, claim);
-		return { run, chat: (req) => run(CHAT_PRIORITY, (chat) => chat(req)) };
+		};
+		const run:ModelRun = (priority, work, signal, claim) => {
+			leases += 1;
+			return this.run(priority, () => {
+				// Its requests share one reasoning budget: each is told how much the ones before it thought, and what the last
+				// that thought was allowed.
+				let reasoningSpent = 0;
+				let lastReasoningAllowance:number | undefined;
+				return work(async (req) => {
+					const res = await provider.chat({
+						model: id,
+						...req,
+						tokens: this.tokens,
+						reasoningSpent: reasoningSpent || undefined,
+						lastReasoningAllowance,
+						signal: req.signal && signal ? AbortSignal.any([req.signal, signal]) : req.signal ?? signal,
+					});
+					this.tokens.learn({ messages: req.messages, tools: req.tools }, res.promptTokens);
+					// A reply the budget cut short spent all it was allowed, whatever the count says: 1.3 a word falls short of the
+					// tokens a stream counts.
+					const cut = !!res.truncated && !res.content;
+					reasoningSpent += Math.max(reasoningTokens(res.reasoning), cut ? res.reasoningAllowance ?? 0 : 0);
+					lastReasoningAllowance = res.reasoningAllowance ?? lastReasoningAllowance;
+					return res;
+				});
+			}, signal, claim).finally(() => {
+				leases -= 1;
+			});
+		};
+		return { run, chat: (req) => run(CHAT_PRIORITY, (chat) => chat(req)), isBusy: () => leases > idle, idleWhile };
 	}
 
 	/** Whether `lease` starts at once while a slot is free, never held for a wave: an urgent one, or one above one running. */

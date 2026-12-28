@@ -1,9 +1,11 @@
 import { Character } from '../character/Character.js';
 import { STOCK_TRADE_VERBS, STOCK_VERBS } from '../arc/stock-verbs.js';
 import { STOCK_COLLECTIVE_VERBS, STOCK_FORMATION_VERBS } from '../collective/collective-verbs.js';
-import type { ArcResult, StepArg } from '../arc/arc-types.js';
+import { insteadOf, type ArcResult, type StepArg } from '../arc/arc-types.js';
+import { parseArcText } from '../arc/arc-parse.js';
+import { Meet, type ArcRunner } from '../character/arc-runner.js';
 import { ArcDirector } from '../index.js';
-import type { CharacterSpec, CollectiveSpec, RunnerCall } from '../director/director-types.js';
+import type { CharacterSpec, CollectiveSpec, GamemasterSpec, RunnerCall, RunnerSpec } from '../director/director-types.js';
 import type { Verbs } from '../director/Verbs.js';
 import type { MemoryDraft } from '../memory/store.js';
 import type { KnowledgeEntry } from '../mind/knowledge.js';
@@ -17,16 +19,17 @@ import type { SightField } from '../perception/sight.js';
 import type { Offer } from '../world/offers.js';
 import type { Recipe } from '../world/RecipesFeature.js';
 import type { Outcome, Vec } from '../world/world-types.js';
-import { nextTurn } from '../turn.js';
+import { nextTurn, sleep } from '../turn.js';
 import { ABILITIES, abilityHelp, FIGHTERS, FIGHT_VERBS } from './combat.js';
 import { SceneRTS } from './SceneRTS.js';
 import { SceneWorld, type Scene, type SceneRules, type SceneSpot, type SceneVerb } from './scene-world.js';
-import { uniq } from '../utils/collections.js';
+import { SceneWorldbuilding, type SceneWorldbuildingSpec } from './scene-worldbuilding.js';
+import { mapValues, uniq } from '../utils/collections.js';
 
 /**
  * A scene with a goal, played in a real director as a game would: its character's mind thinks, the arc plays out in the
  * scene's {@link SceneWorld}, and the mind thinks again on how that went while the goal is not reached, a few times at
- * most. What it is played for (a test, a benchmark, collecting data, a demo) is up to whoever plays it.
+ * most. What it is played for (a test, a benchmark, a demo) is up to whoever plays it.
  */
 export type Scenario = Scene & SceneRules & {
 	/** What `me` is, in its persona. */
@@ -37,14 +40,14 @@ export type Scenario = Scene & SceneRules & {
 	talk?:TalkStyle;
 	/** What the world knows: `recall` finds these, not the prompt. */
 	know?:KnowledgeEntry[];
-	/** Lines said to `me` just before it thinks. */
-	heard?:{ from:string; text:string }[];
+	/** Lines said just before `me` thinks: to `me`, or `to` another, a relay too (a handset at the speaker's end). */
+	heard?:{ from:string; text:string; to?:string }[];
 	/** How its last arc ended. */
 	last?:ArcResult;
 	/** What the others do, every tick while the arc runs. */
 	act?:(world:SceneWorld, director:ArcDirector<string>)=>void;
-	/** Whether the goal was reached, once the arc ended or time ran out. */
-	done:(world:SceneWorld)=>boolean;
+	/** Whether the goal was reached, once the arc ended or time ran out: by the world, or by the director's own (a dial, a quest, the journal). */
+	done:(world:SceneWorld, director:ArcDirector<string>)=>boolean;
 	/** Thoughts it gets. Default {@link THINKS}. */
 	thoughts?:number;
 	/**
@@ -66,7 +69,24 @@ export type Scenario = Scene & SceneRules & {
 	recipes?:{ readonly [item:string]:Recipe };
 	/** The tools `me` may call, as a kit's (`Kit.tools`): `[]` for none, as a game whose minds call no tools gives them. Omitted, all. */
 	tools?:readonly string[];
+	/**
+	 * The program `me` runs when it first thinks, as Arc text: enacted at the start and played `seconds` before that
+	 * thought, so its prompt shows it still running.
+	 */
+	running?:{ arc:string; seconds:number };
+	/** Features the scene's game turns on, called while it is staged, as a host turns them on (`addRelays`, `withOwnMind`). */
+	features?:(director:ArcDirector<string>, world:SceneWorld)=>void;
+	/** Stock verbs `me`'s squad's units have beyond their own (`think_for_yourself`). A unit that thinks for itself thinks. */
+	squadVerbs?:readonly string[];
+	/**
+	 * `me` is a gamemaster with no body over this {@link SceneWorldbuilding} on the scene's world, with the stock gamemaster
+	 * verbs, and not a character.
+	 */
+	gamemaster?:SceneGamemaster;
 };
+
+/** What a scenario's gamemaster builds over, and whom it looks from (`GamemasterSpec.vantage`): with no vantage it sees nothing. */
+export interface SceneGamemaster extends SceneWorldbuildingSpec, Pick<GamemasterSpec<string>, 'vantage'> {}
 
 /** A scenario's look-ahead tool, made on its world. */
 export type SceneSearch = { name:string; add:(director:ArcDirector<string>, world:SceneWorld)=>void };
@@ -115,6 +135,8 @@ const SETTLE_SECONDS = 3;
  * then would see nothing new. A battle won sooner needs no other thought.
  */
 const ORDERS_SECONDS = 15;
+/** Milliseconds between looks at whether a director still asks a model. */
+const BUSY_POLL_MS = 5;
 /** Seconds a tick. */
 export const SCENE_TICK = 0.5;
 
@@ -156,7 +178,11 @@ function stage(director:ArcDirector<string>, s:Scenario, world:SceneWorld):ArcDi
 		memories: Object.values(s.squad ?? {}).some((spot) => spot.as) ? [...s.memories ?? [], { text: SQUAD_IDLE, pinned: true }] : s.memories,
 	};
 	for (const [id, spot] of Object.entries(s.others ?? {})) {
-		director.addCharacter(id, { offers: spot.offers });
+		director.addCharacter(id, { offers: spot.offers, ...spot.hasMind ? { mind: {} } : {} });
+	}
+	s.features?.(director, world);
+	if (s.gamemaster) {
+		stageGamemaster(director, s, world, s.gamemaster, persona);
 	}
 	return director
 		.if(s.rts, (d) => d.withRTS(new SceneRTS(world, squadOf(s), s.rts)))
@@ -165,22 +191,54 @@ function stage(director:ArcDirector<string>, s:Scenario, world:SceneWorld):ArcDi
 		.withVerbs((v) => sceneVerbs(v, s, world).addStock())
 		.if(s.recipes, (d) => d.withRecipes(s.recipes!))
 		.withMind({ currency: 'gold' })
-		.withPriorityMindQueue({ mayThink: () => false })
+		// `me` thinks only when asked; a unit thinks while it thinks for itself.
+		.withPriorityMindQueue({ mayThink: ({ mindID }) => isOnItsOwn(director, mindID) })
 		.withWorld(world)
 		.withSight({ look: (id) => world.sight(id), fieldOfView: s.fieldOfView })
 		.withTalk({
 			inRange: (a, b) => world.distance(a, b) <= TALK_RANGE,
 			others: (id) => world.characters.filter((other) => other !== id),
 			onSpoke: (line) => world.said.push(line),
+			// A line that came over a relay (`addRelays`) is said again where it was heard, to whoever made it out.
+			onHeard: (id, { via, clarity, ...line }) => via && clarity === 'clear' && world.said.push({ ...line, via, heardBy: [id] }),
 		})
 		// The whole scene, whatever the zoom: twice its span, as everyone may have walked.
 		.withMap({ draw: world.map(), near: 2 * world.span, far: 2 * world.span })
 		.withKnowledge({ pages: s.know ?? [] })
 		.withDefaultKit({ verbs })
-		.if(!s.squad,
-			d => d.addCharacter(s.me.id, { ...persona, identity, talk: s.talk, kit: { verbs: [...verbs, ...abilitiesOf(s.me)], ...s.tools ? { tools: s.tools } : {} } }),
+		.if(!s.squad && !s.gamemaster,
+			d => d.addCharacter(s.me.id, { ...persona, identity, talk: s.talk, kit: { verbs: [...verbs, ...abilitiesOf(s.me)], ...s.tools ? { tools: s.tools } : {} } })
+		)
+		.if(s.squad,
 			d => d.withVerbs((v) => v.addStockCollective()).addCollective(squadOf(s), { ...squadSpec(s, world, verbs, identity), ...persona })
 		);
+}
+
+/** Whether `id` is one of a collective's characters thinking for itself (`think_for_yourself`, `withOwnMind`). */
+function isOnItsOwn(director:ArcDirector<string>, id:string):boolean {
+	const character = director.character(id);
+	return !!character?.collective && character.thinksForItself;
+}
+
+/**
+ * `me` as a gamemaster over `spec` built on `world`: no body there, the stock gamemaster verbs, its dials, no guard, and
+ * everyone in the scene known to it by name.
+ */
+function stageGamemaster(director:ArcDirector<string>, s:Scenario, world:SceneWorld, spec:SceneGamemaster, persona:RunnerSpec<string>):void {
+	world.remove(s.me.id);
+	const craft = new SceneWorldbuilding(world, spec);
+	director
+		.withVerbs((v) => v.addStockGamemaster())
+		.withWorldbuilding(craft)
+		.withDials((dials) => craft.addDials(dials))
+		// Judged by the world it leaves, as every scenario is, and not by a judge's verdict.
+		.addGuard({ id: 'Guard', on: [] })
+		.addGamemaster(s.me.id, { ...persona, vantage: spec.vantage, knows: mapValues(s.others ?? {}, () => true as const) });
+}
+
+/** The runner whose mind `s` plays: its gamemaster, or `me`, a character or its squad's commander. */
+function meOf(director:ArcDirector<string>, s:Scenario):ArcRunner<string> {
+	return (s.gamemaster ? director.gamemaster(s.me.id) : director.character(s.me.id))!;
 }
 
 /** `s`'s own verbs in `v`: the abilities `me` and its squad have (only those, so no arc is offered one none has), and the scene's. */
@@ -225,8 +283,8 @@ function runSceneVerb(world:SceneWorld, name:string, run:Extract<SceneVerb, { ru
 /** `s`'s squad as a collective: `me` its commander and voice, running the orders its mind gives. */
 function squadSpec(s:Scenario, world:SceneWorld, verbs:string[], identity:CharacterSpec['identity']):CollectiveSpec<string> {
 	const squad = s.squad ?? {};
-	// The scenario's verbs its squad runs too.
-	const unitVerbs = Object.entries(s.verbs ?? {}).filter(([, verb]) => verb.units).map(([name]) => name);
+	// The scenario's verbs its squad runs too, and the stock ones it grants them.
+	const unitVerbs = [...Object.entries(s.verbs ?? {}).filter(([, verb]) => verb.units).map(([name]) => name), ...s.squadVerbs ?? []];
 	const unit = (spot:Pick<SceneSpot, 'as' | 'kind' | 'tags'>) => {
 		const kind = spot.kind ?? spot.as;
 		return {
@@ -244,6 +302,7 @@ function squadSpec(s:Scenario, world:SceneWorld, verbs:string[], identity:Charac
 	const command = { verbs: uniq([
 		...verbs,
 		...STOCK_COLLECTIVE_VERBS,
+		...s.squadVerbs ?? [],
 		...s.rts ? [...rts, ...s.me.as ? STOCK_UNIT_VERBS.filter((v) => v !== 'unload') : []] : [],
 		...abilitiesOf(s.me),
 	]) };
@@ -256,7 +315,7 @@ function squadSpec(s:Scenario, world:SceneWorld, verbs:string[], identity:Charac
 
 /**
  * `run` on `s` set up in a fresh director `models` set up: staged and started, its last arc ingested and what it
- * heard said. The director is disposed after.
+ * heard said. Its model is the System One of every runner, as in a game with one model. The director is disposed after.
  */
 async function inScene<T>(
 	s:Scenario,
@@ -269,11 +328,15 @@ async function inScene<T>(
 	stage(director, s, world);
 	try {
 		await director.connect();
-		if (s.last) {
-			director.character(s.me.id)!.mind!.ingestResult(s.last);
+		const own = director.models.live();
+		if (own) {
+			director.models.withDefaultSystemOne(own.name);
 		}
-		for (const { from, text } of s.heard ?? []) {
-			director.getTalk()!.say(from, text, s.me.id);
+		if (s.last) {
+			meOf(director, s).mind!.ingestResult(s.last);
+		}
+		for (const { from, text, to } of s.heard ?? []) {
+			director.getTalk()!.say(from, text, to ?? s.me.id);
 		}
 		return await run(world, director);
 	}
@@ -285,22 +348,46 @@ async function inScene<T>(
 /** How a played scenario ended: whether its goal was reached, at what second, and what `judge` read off its world then. */
 export type ScenarioEnd<T> = { done:boolean; at:number; judged:T };
 
+/** Times what a model does while a scene plays: a thought, or the scene standing still while any model is asked. */
+type Timed = <R>(work:Promise<R>)=>Promise<R>;
+
 /**
  * `s` played as in the game, in a fresh director `models` set up: `me` thinks (each thought passed through `time`, as a
  * timer would), its arc plays out, and while the goal is not reached it thinks again on how that went, up to its
- * {@link Scenario.thoughts} in its {@link Scenario.seconds}. `judge` reads the world as it ended, before the director
- * goes (its arcs end with it, and a unit sheltering in a building comes out). A thought that throws or writes no arc
- * throws.
+ * {@link Scenario.thoughts} in its {@link Scenario.seconds}. Its program, a {@link Scenario.running} one too, takes
+ * each reply as the game's does: kept beside a `pass()`, replaced by an `instead`. The scene stands still while any
+ * model is asked (a pick, a unit thinking for itself), and that wait is passed through `time` too. `judge` reads the
+ * world and the director as they ended, before the director goes (its arcs end with it, and a unit sheltering in a
+ * building comes out). A thought that throws or writes no arc throws, and so does a step of `me`'s program that throws.
  */
 export async function playScenario<T = undefined>(
 	s:Scenario,
 	models:(director:ArcDirector<string>)=>unknown,
-	{ time = (work) => work, judge }:{ time?:<R>(work:Promise<R>)=>Promise<R>; judge?:(world:SceneWorld)=>T } = {},
+	{ time = (work) => work, judge }:{ time?:Timed; judge?:(world:SceneWorld, director:ArcDirector<string>)=>T } = {},
 ):Promise<ScenarioEnd<T>> {
 	return inScene(s, models, async (world, director) => {
-		const mind = director.character(s.me.id)!.mind!;
+		const mind = meOf(director, s).mind!;
 		const seconds = s.seconds ?? PLAY_SECONDS;
-		const ended = ():ScenarioEnd<T> => ({ done: s.done(world), at: world.time, judged: judge?.(world) as T });
+		const isDone = ():boolean => s.done(world, director);
+		const ended = ():ScenarioEnd<T> => ({ done: isDone(), at: world.time, judged: judge?.(world, director) as T });
+		// A step that throws is a fault of the scene or the library, never a move: play stops, and the scenario throws it.
+		let fault:{ err:unknown } | undefined;
+		const failOn = (run:Promise<ArcResult>):Promise<ArcResult> => {
+			run.catch((err:unknown) => {
+				fault ??= { err };
+			});
+			return run;
+		};
+		const playOn = async (run:Promise<ArcResult>, until:number, over?:()=>boolean):Promise<void> => {
+			await play(director, s, world, time, failOn(run), until, () => !!fault || !!over?.());
+			if (fault) {
+				throw fault.err;
+			}
+		};
+		if (s.running) {
+			void failOn(mind.voice.enact(parseArcText(s.running.arc, mind.voice.activeVerbs())));
+			await playOn(new Promise(() => undefined), s.running.seconds);
+		}
 		for (let thoughts = 0; thoughts < (s.thoughts ?? THOUGHTS) && world.time < seconds && !world.hasFallen(s.me.id); thoughts++) {
 			const thought = world.time;
 			const arc = await time(mind.thinkNow({ now: world.time, enact: false }));
@@ -308,21 +395,22 @@ export async function playScenario<T = undefined>(
 				throw new Error('the thought wrote no arc');
 			}
 			// Its voice runs it, as in play: the character, or the commander for its squad.
-			await play(director, s, world, mind.voice.enact(arc), seconds);
+			const instead = insteadOf(arc);
+			await playOn(mind.voice.enact(instead ?? arc, undefined, undefined, instead ? Meet.Replace : Meet.Append), seconds);
 			if (s.squad) {
 				const since = world.time;
-				await play(director, s, world, new Promise(() => undefined), seconds, () => s.done(world) || world.time >= since + ORDERS_SECONDS);
+				await playOn(new Promise(() => undefined), seconds, () => isDone() || world.time >= since + ORDERS_SECONDS);
 			}
 			if (s.thoughtEvery) {
-				await play(director, s, world, new Promise(() => undefined), seconds, () => s.done(world) || world.time >= thought + s.thoughtEvery!);
+				await playOn(new Promise(() => undefined), seconds, () => isDone() || world.time >= thought + s.thoughtEvery!);
 			}
-			if (s.done(world)) {
+			if (isDone()) {
 				return ended();
 			}
 		}
-		if (s.squad || s.thoughtEvery) {
-			// A battle goes on once its commander has said all it will: its units fight on by their orders.
-			await play(director, s, world, new Promise(() => undefined), seconds, () => s.done(world));
+		if (s.squad || s.thoughtEvery || s.running) {
+			// A battle goes on once its commander has said all it will: its units fight on by their orders. A program kept goes on too.
+			await playOn(new Promise(() => undefined), seconds, isDone);
 		}
 		return ended();
 	});
@@ -345,17 +433,28 @@ export function idleScenario<T>(s:Scenario, look:(world:SceneWorld)=>T):Promise<
 
 /**
  * Ticks `world` and `director` until `run` ends and the others had {@link SETTLE_SECONDS} to answer, play time is up
- * at `seconds`, or `over` says the scene is decided.
+ * at `seconds`, or `over` says the scene is decided. While the director asks any model, it stands still, and `time`
+ * times the wait.
  */
-async function play(director:ArcDirector<string>, s:Scenario, world:SceneWorld, run:Promise<ArcResult>, seconds:number, over = () => false):Promise<void> {
+async function play(director:ArcDirector<string>, s:Scenario, world:SceneWorld, time:Timed, run:Promise<ArcResult>, seconds:number, over = () => false):Promise<void> {
 	let end = seconds;
 	void run.catch(() => undefined).finally(() => {
 		end = Math.min(end, world.time + SETTLE_SECONDS);
 	});
 	while (world.time < end && !over()) {
+		if (director.models.isBusy) {
+			await time(whileBusy(director));
+		}
 		tick(director, s, world);
 		// The steps this tick woke run before the next.
 		await nextTurn();
+	}
+}
+
+/** Resolves once `director` asks no model. */
+async function whileBusy(director:ArcDirector<string>):Promise<void> {
+	while (director.models.isBusy) {
+		await sleep(BUSY_POLL_MS);
 	}
 }
 

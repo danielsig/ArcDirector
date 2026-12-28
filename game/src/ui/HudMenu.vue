@@ -423,6 +423,12 @@ function pct(n:number):string {
 									Open
 								</button>
 							</div>
+							<div class="set">
+								<span class="name">ArcMaster Bench</span>
+								<button type="button" class="act" @click.stop="hud.bench = 'gamemaster'">
+									Open
+								</button>
+							</div>
 							<h3>Debug</h3>
 							<div class="set">
 								<span class="name">NPC maps</span>

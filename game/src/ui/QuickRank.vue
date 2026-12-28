@@ -1,17 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { BenchKind } from '../director/bench';
-import { clearQuickBench, pauseQuickBench, quickBench, quickBenchBlocked, quickBenchProgress, resumeQuickBench, startQuickBench } from '../director/quick-bench';
+import { clearQuickBench, pauseQuickBench, quickBench, quickBenchBlocked, quickBenchProgress, resumeQuickBench, startQuickBench, type RankKind } from '../director/quick-bench';
 
 /**
  * Ranks a list of LM Studio's models by a quick bench: a wand that starts it, then a bar while it runs that pauses,
  * and once paused resumes or clears.
  */
 const props = defineProps<{
-	kind:BenchKind;
+	kind:RankKind;
 }>();
 
-const BENCH_NAME:Record<BenchKind, string> = { decision: 'ArcSelector Bench', arc: 'ArcDirector Bench' };
+const BENCH_NAME:Record<RankKind, string> = { decision: 'ArcSelector Bench', arc: 'ArcDirector Bench' };
 
 const run = computed(() => quickBench.runs[props.kind]);
 /** The other ranking is running: this one starts or resumes once it is done or paused. */

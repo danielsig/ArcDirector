@@ -208,4 +208,34 @@ describe('ModelSlots lease', () => {
 		assert.equal(seen[0], 4);
 		assert.ok(seen[2]! < seen[1]! && seen[1]! < 4);
 	});
+
+	it('is not busy while its work waits on the world, and busy again after', async () => {
+		const { run, isBusy, idleWhile } = new ModelSlots(1, 0).on({ chat: async () => ({ content: 'ok', toolCalls: [] }) }, 'thinker');
+		let tick = ():void => undefined;
+		const world = new Promise<void>((resolve) => {
+			tick = resolve;
+		});
+		const seen:boolean[] = [];
+		const lease = run(0.5, async () => {
+			seen.push(isBusy());
+			await idleWhile(world);
+			seen.push(isBusy());
+		});
+		await sleep(1);
+		seen.push(isBusy());
+		tick();
+		await lease;
+		assert.deepEqual(seen, [true, false, true]);
+		assert.equal(isBusy(), false);
+	});
+
+	it('frees the slot of work that throws before it returns', async () => {
+		const slots = new ModelSlots(1, 0);
+		const { run, isBusy } = slots.on({ chat: async () => ({ content: 'ok', toolCalls: [] }) }, 'thinker');
+		await assert.rejects(run(0.5, () => {
+			throw new Error('broken');
+		}), /broken/);
+		assert.equal(isBusy(), false);
+		assert.equal(await slots.run(0.5, async () => 'next'), 'next');
+	});
 });
