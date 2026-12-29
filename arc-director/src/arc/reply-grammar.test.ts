@@ -242,6 +242,16 @@ describe('replyGrammar', () => {
 		assert.ok(gamemaster.matches('def rest() { wait(5) }\nrest()'));
 	});
 
+	it('reads any line in quotes but a bare quote or a new line: marks, digits, other scripts, and a brace no brace closes', () => {
+		for (const text of ['say("Hello there, friend!")', 'say("I\'m 42? Yes, café — ✓")', 'say("He said \\"hi\\"")', 'say("Oh no :{")', 'say("Open { the gate")']) {
+			assert.equal(parseArcText(text, catalog())[0].verb, 'say', text);
+			assert.ok(grammar.matches(text), text);
+		}
+		for (const text of ['say("He said "hi"")', 'say("Two\nlines")']) {
+			assert.equal(grammar.matches(text), false, text);
+		}
+	});
+
 	it('refuses what the validator refuses for its form: an unknown verb or arg, a body where none goes, a root verb nested, a think at the root', () => {
 		for (const text of ['jump(Well)', 'go_to(place=Well)', 'go_to(Well) { say("Hi") }', 'loop { command(units) { wait() } }', 'think("what now")', 'say(as=loudly, text="Hi")']) {
 			assert.equal(grammar.matches(text), false, text);
@@ -249,10 +259,19 @@ describe('replyGrammar', () => {
 	});
 
 	it('reads a query alone only where it calls queries, so a verb is never called on a name', () => {
-		for (const text of ['me.isHurt()', 'Bram.hp', 'items.filter("Salt").nearby()', 'count(others)', '!me.has(Key)', 'Bram.hp < 3']) {
+		for (const text of ['me.isHurt()', 'Bram.isHurt()', 'me.target.isHurt()', 'items.filter("Salt").nearby()', 'count(others)', '!me.has(Key)', 'Bram.hp < 3']) {
 			assert.ok(grammar.matches(text), text);
 		}
-		for (const text of ['arc.offer(to="Cosima")', 'Bram.go_to(Well)', 'me.has(Key) && go_to(Well)']) {
+		for (const text of ['arc.offer(to="Cosima")', 'Bram.go_to(Well)', 'me.has(Key) && go_to(Well)', 'think_1_x.examine(SomethingA)', 'Bram.whisper("Hi")', 'recall[query="Salt"]', 'Bram.hp', 'Hello.I', 'Iwant.I.have.ten.gold']) {
+			assert.equal(grammar.matches(text), false, text);
+		}
+	});
+
+	it('reads a test as the reader reads a statement: in set apart from its values, and no sentence with is', () => {
+		for (const text of ['Bram.name in names', 'me.target in others.filter("Guard") && wait(1)', 'Bram.hp < 3 || flee(Wolf)', 'if (me is near Well) { wait(1) }']) {
+			assert.ok(grammar.matches(text), text);
+		}
+		for (const text of ['a.b is c', 'x.y(1) is not in z.w(2)', 'me.isHurt() is true && wait(1)', 'Bram.namein names']) {
 			assert.equal(grammar.matches(text), false, text);
 		}
 	});

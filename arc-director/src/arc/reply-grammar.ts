@@ -9,8 +9,12 @@ import { getOrAdd } from '../utils/collections.js';
 /**
  * The rules every reply grammar holds, whatever its catalog: how statements join and nest, and each kind of value. A
  * value of the watch language (`expr`) is any text with its brackets and quotes closed, ending at the `,` or `)` that
- * ends its arg; a quoted string may hold `{…}` holes with quotes of their own. White space is bounded, so a model
- * cannot fall into writing it forever.
+ * ends its arg; a quoted string may hold `{…}` holes with quotes of their own, and a `{` no `}` closes is a brace of
+ * its text (`"Oh no :{"`). A statement that tests joins its values
+ * by the operators the reader reads there, a sentence's `is` not among them; a word operator (`in`) stands apart by a
+ * space, so no name splits around one (`Bram.examine(Well)` is no `Bram.exam in e(Well)`). A query alone calls a
+ * query, so neither a tool's name with brackets (`recall[query="Salt"]`) nor prose run together by dots
+ * (`I.have.ten.gold`) is a test. White space is bounded, so a model cannot fall into writing it forever.
  */
 const VALUE_RULES = String.raw`join ::= gap ("&&" | "||" | ";") gap | nl
 let ::= "let " name ("." name)* sp "=" sp
@@ -18,22 +22,23 @@ bind ::= let expr
 during ::= sp "while" sp (step | block)
 group ::= "(" sp seq sp ")" | block
 block ::= "{" gap seq gap "}"
-test ::= "!" probe (sp op sp operand)* | probe (sp op sp operand)+ | query
+test ::= "!" probe (op operand)* | probe (op operand)+ | query
 probe ::= qname tail+ | name "." name tail*
-query ::= qname ("(" inner ")" qtail* | qtail+) | name qtail+
+query ::= ((qname ("(" inner ")")? link* | name ("." name link*)?) "." qname | qname) "(" inner ")" qtail*
+link ::= "." name | "[" inner "]"
 qtail ::= "." name | "." qname "(" inner ")" | "[" inner "]"
-op ::= "==" | "!=" | "<=" | ">=" | "<" | ">" | "+" | "-" | "*" | "/" | "%" | "is" | "in"
+op ::= sp ("==" | "!=" | "<=" | ">=" | "<" | ">" | "+" | "-" | "*" | "/" | "%") sp | blank "in" blank
 operand ::= number | string | bool | "!"? name tail*
 name ::= [A-Za-z_] [A-Za-z0-9_]*
 tail ::= "." name | "(" inner ")" | "[" inner "]"
 number ::= "-"? [0-9]+ ("." [0-9]+)? ("s" | "min" | "h")?
 bool ::= "true" | "false"
-string ::= "\"" ([^"\\\n{] | "\\" [^\n] | "{" inner "}")* "\""
+string ::= "\"" ([^"\\\n{] | "\\" [^\n] | "{" inner "}")* ("{" ([^"\\\n}] | "\\" [^\n])*)? "\""
 word ::= [^ \t\n,"'(){}\[\]:;=]+
 text ::= string | word
 prose ::= string (sp "+" sp operand)*
 quoted ::= "\"" ([^"\\\n(] | "\\" [^\n] | "(" inner ")")* "\""
-code ::= "!"? operand (sp op sp operand)*
+code ::= "!"? operand ((op | blank "is" blank) operand)*
 id ::= string | word tail*
 list ::= "[" sp (string (cm string)*)? sp "]" | string
 bundle ::= "{" sp (pair (cm pair)*)? sp "}"
@@ -43,6 +48,7 @@ item ::= [^()\[\]{}"',;\n] | string | "'" [^'\n]* "'" | "(" inner ")" | "[" inne
 inner ::= (item | "," | ";")*
 cm ::= sp "," sp
 sp ::= [ \t]{0,4}
+blank ::= [ \t]{1,4}
 gap ::= sp ("\n" [ \t\n]{0,12})?
 nl ::= sp "\n" [ \t\n]{0,12}
 ws ::= [ \t\n]{0,8}`;
