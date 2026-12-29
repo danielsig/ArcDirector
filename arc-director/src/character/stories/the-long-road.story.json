@@ -1,0 +1,87 @@
+{
+	"story": "TheLongRoad",
+	"for": "Player",
+	"threads": [
+		{
+			"name": "Contract",
+			"objective": "Sign on with the Cartographers' Guild to map the Ashen Pass",
+			"giver": "Guildmaster",
+			"steps": [
+				{ "text": "Find the guild's table at the Gilded Goat", "until": "isNear(me, Guildmaster, 3)" }
+			],
+			"endings": [
+				{
+					"name": "signed",
+					"when": "hasSignedContract",
+					"do": [{ "verb": "transfer", "from": "Guildmaster", "to": "me", "give": { "gold": 30 } }]
+				},
+				{ "name": "refused", "when": "hasRefusedContract" }
+			]
+		},
+		{
+			"name": "Recruit",
+			"objective": "Hire companions for the road at the Gilded Goat",
+			"starts": [{ "name": "hiring", "after": ["Contract.signed"] }],
+			"steps": [
+				{
+					"all": [
+						{ "text": "Hire someone who can fight", "until": "recruits('fighter') >= 1" },
+						{ "text": "Hire someone who knows the pass", "until": "recruits('guide') >= 1" }
+					]
+				}
+			],
+			"endings": [
+				{ "name": "small", "when": "isPartySettled && partySize() <= 4" },
+				{
+					"name": "large",
+					"when": "partySize() >= 5",
+					"do": [{ "verb": "tell", "who": "units", "text": "The party is too large for the wagon: it needs the barge" }]
+				}
+			]
+		},
+		{
+			"name": "Transport",
+			"objective": "Find a way to carry the party to the Ashen Pass",
+			"starts": [{ "name": "looking", "after": ["Contract.signed"] }],
+			"steps": [
+				{
+					"any": [
+						{ "text": "Hire the carter's wagon (it seats four)", "until": "hasHired('wagon')" },
+						{ "text": "Buy passage on the river barge", "until": "hasHired('barge')" }
+					]
+				}
+			],
+			"endings": [
+				{ "name": "wagon", "after": ["Recruit.small"], "when": "hasHired('wagon')" },
+				{ "name": "barge", "when": "hasHired('barge')" }
+			]
+		},
+		{
+			"name": "Journey",
+			"objective": "Travel to the Ashen Pass",
+			"starts": [{ "name": "setOut", "after": ["Recruit", "Transport"], "when": "isMorning" }],
+			"steps": [
+				{ "text": "Cross the Blackwater ford", "until": "isNear(me, BlackwaterFord, 10)" }
+			],
+			"endings": [
+				{ "name": "arrived", "when": "isInside(me, AshenPass)" }
+			]
+		},
+		{
+			"name": "Ambush",
+			"note": "The party must reach the pass on foot: act two starts with nothing.",
+			"objective": "Before the party reaches the pass, wreck its transport at the Blackwater ford. No one may die",
+			"for": "Gamemaster",
+			"starts": [{ "name": "nearTheFord", "when": "isOnQuest(Player, Journey) && isNear(Player, BlackwaterFord, 60)" }],
+			"kit": {
+				"verbs": ["spawn", "command", "tune"],
+				"kinds": ["Bandit", "Rockslide"],
+				"dials": ["river_level", "wind"]
+			},
+			"endings": [
+				{ "name": "stranded", "when": "isTransportWrecked" },
+				{ "name": "slippedBy", "after": ["Journey"] }
+			]
+		}
+	]
+}

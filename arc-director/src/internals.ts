@@ -6,6 +6,7 @@ import type { ArcDirector, DirectorFields } from './director/ArcDirector.js';
 import type { Feature, FeatureFields } from './director/Feature.js';
 import type { MemoryFields, MemoryPool, MemoryPoolFields, MemoryStore } from './memory/store.js';
 import type { Mind, MindFields } from './mind/mind.js';
+import type { QuestsFeature, QuestsFields } from './character/QuestsFeature.js';
 import type { MindMemory, MindMemoryFields } from './mind/MindMemory.js';
 import type { TalkFeature, TalkFields } from './mind/TalkFeature.js';
 import type { HearingFeature, HearingFields } from './perception/HearingFeature.js';
@@ -36,6 +37,7 @@ export function internalsOf<TEntity>(owner:HearingFeature<TEntity>):HearingField
 export function internalsOf<TEntity>(owner:STTFeature<TEntity>):STTFields<TEntity>;
 export function internalsOf<TEntity>(owner:TTSFeature<TEntity>):TTSFields<TEntity>;
 export function internalsOf<TEntity>(owner:AcquaintanceFeature<TEntity>):AcquaintanceFields<TEntity>;
+export function internalsOf<TEntity>(owner:QuestsFeature<TEntity>):QuestsFields<TEntity>;
 export function internalsOf<TEntity>(owner:Feature<TEntity>):FeatureFields<TEntity>;
 export function internalsOf<TEntity>(owner:ArcDirector<TEntity>):DirectorFields<TEntity>;
 export function internalsOf(owner:MemoryStore):MemoryFields;

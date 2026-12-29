@@ -1,0 +1,444 @@
+{
+	"story": "Emberpeak",
+	"for": "Player",
+	"conditions": {
+		"hasTank": "count(others, u => u is 'party' && u is 'tank') > 0",
+		"hasArcher": "count(others, u => u is 'party' && u is 'archer' && !(u is 'seasick')) > 0",
+		"hasMage": "count(others, u => u is 'party' && u is 'mage') > 0",
+		"isSmallParty": "count(others, 'party') <= 2"
+	},
+	"characters": {
+		"Brakka": {
+			"note": "The tank. Her feud with Ilse is the party's weak seam.",
+			"identity": { "role": "Shieldbearer", "traits": ["blunt", "loyal once paid", "ashamed of Oakham"] },
+			"tags": ["tank"],
+			"temperament": { "angry": 1.5 },
+			"interests": ["I owe the dead of Oakham a wall that holds."],
+			"goals": [{ "text": "Stand between my employer and whatever comes", "priority": 2 }],
+			"memories": [
+				{
+					"text": "I held the gate at Oakham until the line broke. Ilse's brother stood beside me and did not come home.",
+					"tags": ["backstory", "Brakka"],
+					"pinned": true
+				},
+				{
+					"text": "Ilse has not spoken to me since Oakham.",
+					"category": "semantic",
+					"tags": ["Ilse", "Oakham"],
+					"weight": 2
+				},
+				{
+					"text": "Raiders took my father's cart on the Ashroad when I was nine.",
+					"category": "semantic",
+					"tags": ["raiders", "Ashroad"],
+					"feelings": { "angry": 0.7 }
+				}
+			],
+			"mind": {},
+			"data": { "model": "KnightFemale", "stands": "GildedGoat" }
+		},
+		"Ilse": {
+			"note": "The archer, and the one the dragon takes if the party comes without the Sunblade.",
+			"identity": { "role": "Bowwoman", "traits": ["quiet", "counts every arrow", "does not forgive"] },
+			"tags": ["archer"],
+			"disposition": { "sad": 0.3 },
+			"memories": [
+				{
+					"text": "My brother died at Oakham when Brakka's shield wall broke. I hunt alone since.",
+					"tags": ["backstory", "Ilse"],
+					"pinned": true
+				},
+				{
+					"text": "A dragon's eye is the one soft place an arrow finds.",
+					"category": "semantic",
+					"tags": ["dragon"],
+					"weight": 2
+				},
+				{
+					"text": "I was seasick the whole crossing to Varn and swore never to sail again.",
+					"category": "semantic",
+					"tags": ["ship", "sea"]
+				}
+			],
+			"mind": {},
+			"data": { "model": "RangerFemale", "stands": "GildedGoat" }
+		},
+		"Orin": {
+			"note": "The mage. He will not ride, and he alone can open the drowned chapel without the hermit.",
+			"identity": { "role": "Hedge mage", "traits": ["curious", "vain about his learning", "afraid of horses"] },
+			"tags": ["mage"],
+			"interests": ["Old wards and who set them are my passion."],
+			"memories": [
+				{
+					"text": "I was thrown from a horse as a boy and have not sat one since.",
+					"tags": ["backstory", "Orin"],
+					"pinned": true
+				},
+				{
+					"text": "The Sunblade lies under a ward in the drowned chapel. I copied the ward's key from a book in Varn.",
+					"category": "semantic",
+					"tags": ["Sunblade", "chapel"],
+					"weight": 3
+				}
+			],
+			"mind": {},
+			"data": { "model": "MageMale", "stands": "GildedGoat" }
+		}
+	},
+	"threads": [
+		{
+			"name": "Charter",
+			"objective": "Take the Guild's charter to end the dragon of Emberpeak",
+			"narrative": "The Guild pays well for a dead dragon.",
+			"giver": "Guildmaster",
+			"endings": [{ "name": "sworn", "when": "hasTakenCharter" }]
+		},
+		{
+			"name": "Recruit",
+			"objective": "Gather a party at the Gilded Goat, then say you are ready",
+			"narrative": "No one climbs Emberpeak alone.",
+			"starts": [{ "name": "hiring", "after": ["Charter.sworn"] }],
+			"endings": [{ "name": "settled", "when": "isPartySettled" }]
+		},
+		{
+			"name": "HireBrakka",
+			"within": "Recruit",
+			"objective": "Hire Brakka the shieldbearer",
+			"narrative": "She wants her pay up front.",
+			"giver": "Brakka",
+			"endings": [
+				{
+					"name": "joined",
+					"when": "hasHired('Brakka')",
+					"do": [{ "verb": "tag", "who": "Brakka", "name": "party" }],
+					"remember": [
+						{
+							"text": "I took Player's coin to hold the line on the way to Emberpeak.",
+							"knownBy": ["Brakka"],
+							"tags": ["Emberpeak", "Player"]
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "HireIlse",
+			"within": "Recruit",
+			"objective": "Hire Ilse the bowwoman",
+			"narrative": "She has not said yes. She has not left either.",
+			"giver": "Ilse",
+			"endings": [
+				{
+					"name": "joinedBesideBrakka",
+					"after": ["HireBrakka.joined"],
+					"when": "hasHired('Ilse')",
+					"do": [{ "verb": "tag", "who": "Ilse", "name": "party" }],
+					"remember": [
+						{
+							"text": "I signed on though Brakka was already hired. I will watch her shield, not trust it.",
+							"knownBy": ["Ilse"],
+							"tags": ["Brakka", "Emberpeak"],
+							"feelings": { "angry": 0.4 }
+						}
+					]
+				},
+				{
+					"name": "joined",
+					"when": "hasHired('Ilse')",
+					"do": [{ "verb": "tag", "who": "Ilse", "name": "party" }]
+				}
+			]
+		},
+		{
+			"name": "HireOrin",
+			"within": "Recruit",
+			"objective": "Hire Orin the hedge mage",
+			"narrative": "He asks how we travel before he asks what it pays.",
+			"giver": "Orin",
+			"endings": [
+				{
+					"name": "declined",
+					"after": ["Ride.horse"],
+					"remember": [
+						{
+							"text": "Player bought horses for the road to Emberpeak. I will not ride, so I stay.",
+							"knownBy": ["Orin"],
+							"tags": ["Player", "horse"]
+						}
+					]
+				},
+				{
+					"name": "joined",
+					"when": "hasHired('Orin')",
+					"do": [{ "verb": "tag", "who": "Orin", "name": "party" }]
+				}
+			]
+		},
+		{
+			"name": "OrinWalksOut",
+			"note": "Order matters: horses bought after Orin joined cost the party its mage. Bought before, he only declines.",
+			"objective": "Orin leaves the party when he sees the horses",
+			"for": "Gamemaster",
+			"starts": [
+				{
+					"name": "seesTheHorses",
+					"order": ["HireOrin.joined", "Ride.horse"],
+					"do": [
+						{ "verb": "untag", "who": "Orin", "name": "party" },
+						{
+							"verb": "command",
+							"who": "Orin",
+							"arc": [{ "verb": "say", "text": "Horses. No. Find another fool." }]
+						}
+					],
+					"remember": [
+						{
+							"text": "Player hired me and then bought horses, knowing I will not ride. I walked out.",
+							"knownBy": ["Orin"],
+							"tags": ["Player", "horse"],
+							"feelings": { "angry": 0.6 }
+						},
+						{ "text": "Orin left the party over the horses.", "knownBy": ["party"], "tags": ["Orin"] }
+					]
+				}
+			]
+		},
+		{
+			"name": "Sword",
+			"objective": "Bring the Sunblade out of the drowned chapel",
+			"narrative": "Only the Sunblade cuts a dragon's scales.",
+			"starts": [{ "name": "rumor", "after": ["Charter.sworn"] }],
+			"steps": [
+				{
+					"any": [
+						{
+							"path": "Orin's key",
+							"steps": [
+								{ "text": "Hire Orin, who copied the key to its ward", "after": ["HireOrin.joined"] },
+								{ "text": "Have Orin open the chapel ward", "until": "isChapelOpen" }
+							]
+						},
+						{
+							"path": "The hermit's price",
+							"steps": [{ "text": "Pay the hermit 40 gold to open the ward", "until": "isChapelOpen" }]
+						}
+					]
+				},
+				{ "text": "Take the Sunblade", "until": "isCarrying(Player, 'Sunblade')" }
+			],
+			"endings": [
+				{
+					"name": "found",
+					"when": "isCarrying(Player, 'Sunblade')",
+					"remember": [
+						{
+							"text": "Player carries the Sunblade. The dragon can be killed.",
+							"knownBy": ["party"],
+							"tags": ["Sunblade", "dragon"]
+						}
+					]
+				},
+				{ "name": "leftBehind", "after": ["Recruit", "Ride"], "when": "choice('Sunblade') == 'leave'" }
+			]
+		},
+		{
+			"name": "Ride",
+			"objective": "Find a way to Emberpeak: horses, the carter's carriage, or Captain Maren's ship",
+			"narrative": "Three roads to one mountain.",
+			"starts": [{ "name": "asking", "after": ["Charter.sworn"] }],
+			"endings": [
+				{ "name": "horse", "when": "hasHired('horses') && isSmallParty" },
+				{ "name": "carriage", "when": "hasHired('carriage')" },
+				{ "name": "ship", "when": "hasHired('ship')" }
+			]
+		},
+		{
+			"name": "Road",
+			"objective": "Take the Ashroad to the foot of Emberpeak",
+			"narrative": "The Ashroad is short, and watched.",
+			"starts": [{ "name": "setOut", "after": ["Ride.horse", "Ride.carriage", "Recruit", "Sword"] }],
+			"endings": [{ "name": "arrived", "when": "isInside(Player, EmberpeakFoot)" }]
+		},
+		{
+			"name": "Raiders",
+			"note": "Rolled by the runtime, up to twice. Likelier by carriage, on the Ashroad itself, and if the bandit king of the Oakham story was spared; bigger with no tank.",
+			"within": "Road",
+			"objective": "Raiders on the road: drive them off",
+			"narrative": "Riders on the ridge.",
+			"repeats": { "limit": 2, "interval": "4min", "regularity": 0.3 },
+			"starts": [
+				{
+					"name": "exposed",
+					"when": "!hasTank",
+					"chance": "(hasEnded(Ride, 'carriage') ? 0.5 : 0.3) + (hasEnded(BanditKing, 'spared') ? 0.2 : 0) + (isInRegion(Player, Ashroad) ? 0.2 : 0)",
+					"do": [{ "verb": "spawn", "kind": "Raider", "count": 6, "by": "Player", "distance": 30 }]
+				},
+				{
+					"name": "guarded",
+					"when": "hasTank",
+					"chance": "(hasEnded(Ride, 'carriage') ? 0.25 : 0.15) + (hasEnded(BanditKing, 'spared') ? 0.1 : 0) + (isInRegion(Player, Ashroad) ? 0.1 : 0)",
+					"do": [{ "verb": "spawn", "kind": "Raider", "count": 3, "by": "Player", "distance": 30 }]
+				}
+			],
+			"memories": [{ "text": "Raiders are on us. Stay close to Player.", "knownBy": ["party"], "tags": ["raiders"] }],
+			"endings": [
+				{ "name": "drivenOff", "when": "count(others, 'Raider') == 0" },
+				{
+					"name": "robbed",
+					"when": "quest.seconds > 120",
+					"remember": [
+						{
+							"text": "Raiders robbed us on the Ashroad, and we could not stop them.",
+							"knownBy": ["party"],
+							"tags": ["raiders", "Ashroad"]
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "Voyage",
+			"objective": "Sail with Captain Maren through the Skerries to Emberpeak",
+			"narrative": "The sea road is long, and it is not empty.",
+			"starts": [{ "name": "castOff", "after": ["Ride.ship", "Recruit", "Sword"] }],
+			"endings": [{ "name": "arrived", "when": "isInside(Player, EmberpeakFoot)" }]
+		},
+		{
+			"name": "Pirates",
+			"note": "The gamemaster's: it picks the moment inside each window. The runtime only says how often and how many times.",
+			"within": "Voyage",
+			"objective": "Pirates shadow the ship in the Skerries. Board it once, when the watch is slack. No one of the party may die here",
+			"narrative": "A sail that keeps its distance.",
+			"for": "Gamemaster",
+			"repeats": { "limit": 2, "interval": "5min", "regularity": 0.5 },
+			"starts": [
+				{
+					"name": "exposed",
+					"when": "isInRegion(Player, Skerries) && !hasTank",
+					"do": [{ "verb": "tune", "dial": "boarders", "to": 8 }]
+				},
+				{
+					"name": "guarded",
+					"when": "isInRegion(Player, Skerries)",
+					"do": [{ "verb": "tune", "dial": "boarders", "to": 4 }]
+				}
+			],
+			"kit": { "verbs": ["spawn", "command"], "kinds": ["PirateSloop", "Boarder"], "dials": ["boarders"] },
+			"endings": [{ "name": "boarded", "when": "isShipBoarded" }, { "name": "letPass", "when": "quest.seconds > 240" }]
+		},
+		{
+			"name": "Seasick",
+			"note": "Shares of one roll as the voyage begins: 50% she is laid low, 30% she manages, and what is left over (20%) is nothing.",
+			"within": "Voyage",
+			"objective": "Ilse and the sea",
+			"for": "Gamemaster",
+			"starts": [{ "name": "aboard", "when": "Ilse is 'party'" }],
+			"endings": [
+				{
+					"name": "laidLow",
+					"chance": 0.5,
+					"do": [{ "verb": "tag", "who": "Ilse", "name": "seasick" }],
+					"remember": [
+						{
+							"text": "The crossing has emptied me. My hands shake too much to aim.",
+							"knownBy": ["Ilse"],
+							"tags": ["ship", "sea"],
+							"pinned": true
+						}
+					]
+				},
+				{
+					"name": "greenButStanding",
+					"chance": 0.3,
+					"remember": [
+						{
+							"text": "I kept my feet on Maren's deck. Barely.",
+							"knownBy": ["Ilse"],
+							"tags": ["ship", "sea"]
+						}
+					]
+				},
+				{ "name": "fine", "when": "true" }
+			]
+		},
+		{
+			"name": "Ascent",
+			"objective": "Climb to the dragon's lair",
+			"narrative": "The mountain smokes.",
+			"starts": [{ "name": "byRoad", "after": ["Road.arrived"] }, { "name": "bySea", "after": ["Voyage.arrived"] }],
+			"endings": [{ "name": "atTheLair", "when": "isInside(Player, Lair)" }]
+		},
+		{
+			"name": "Dragon",
+			"objective": "Kill the dragon of Emberpeak before it takes one of you",
+			"narrative": "It has seen us.",
+			"starts": [
+				{
+					"name": "outmatched",
+					"after": ["Ascent"],
+					"when": "!hasArcher && !hasMage",
+					"do": [{ "verb": "tune", "dial": "dragon_fury", "to": 3 }]
+				},
+				{
+					"name": "matched",
+					"after": ["Ascent"],
+					"do": [{ "verb": "tune", "dial": "dragon_fury", "to": 1 }]
+				}
+			],
+			"memories": [
+				{
+					"text": "Its fire cannot be blocked for long. Only the Sunblade cuts its scales.",
+					"knownBy": ["party"],
+					"tags": ["dragon", "Sunblade"]
+				}
+			],
+			"endings": [
+				{
+					"name": "slain",
+					"after": ["Sword.found"],
+					"when": "hasFallen(Vharak)",
+					"remember": [
+						{
+							"text": "We killed the dragon of Emberpeak. Player struck the blow with the Sunblade.",
+							"knownBy": ["party"],
+							"tags": ["dragon", "Player"],
+							"stability": 3650
+						}
+					]
+				},
+				{
+					"name": "ilseFalls",
+					"when": "Ilse is 'party' && !hasFallen(Ilse) && quest.seconds > (hasEnded(Sword, 'found') ? 180 : 60)",
+					"do": [
+						{ "verb": "command", "who": "Vharak", "arc": [{ "verb": "attack", "target": "Ilse" }] },
+						{ "verb": "hurt", "who": "Ilse", "amount": 999 }
+					],
+					"remember": [
+						{
+							"text": "Ilse died on Emberpeak. We were too slow, or came without the Sunblade.",
+							"knownBy": ["party"],
+							"tags": ["Ilse", "dragon"],
+							"stability": 3650,
+							"feelings": { "sad": 0.9 }
+						}
+					]
+				},
+				{ "name": "routed", "when": "quest.seconds > 240" }
+			]
+		},
+		{
+			"name": "Grief",
+			"objective": "Brakka failed to shield Ilse, as she failed Ilse's brother: let it change her",
+			"for": "Gamemaster",
+			"starts": [
+				{
+					"name": "secondFailure",
+					"after": ["Dragon.ilseFalls"],
+					"when": "Brakka is 'party' && !hasFallen(Brakka)"
+				}
+			],
+			"kit": { "verbs": ["set_identity", "command"] },
+			"endings": [{ "name": "settled", "when": "quest.seconds > 600" }]
+		}
+	]
+}

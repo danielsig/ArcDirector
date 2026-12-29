@@ -725,6 +725,17 @@ export class Runners<TEntity> {
 			stepEnded: (step, result) => internalsOf(director).features.forEach((feature) => feature.stepEnded(runner(), step, result)),
 			isThingValue: (thing, name) => director.values.getSpec(thing, name) !== undefined,
 			featuresLetCommand: (character) => internalsOf(director).features.some((feature) => feature.canCommand(runner(), character)),
+			// Asked every tick for every runner: a list is made only where a feature grants something.
+			grantedKits: () => {
+				let kits:Partial<Kit>[] | undefined;
+				for (const feature of internalsOf(director).features) {
+					const granted = feature.getGrantedKits(runner());
+					if (granted.length > 0) {
+						(kits ??= []).push(...granted);
+					}
+				}
+				return kits ?? [];
+			},
 			logError: (message) => director.log({ name: runner().id, message, error: true }),
 			kit,
 			laws: spec.laws,

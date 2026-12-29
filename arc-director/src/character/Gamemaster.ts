@@ -1,6 +1,6 @@
 import { showNamingText } from './text-with-ids.js';
 import { stepDoing } from '../arc/stock-verbs.js';
-import { unitsKernels } from '../collective/who.js';
+import { idsInVal, unitsKernels } from '../collective/who.js';
 import type { VerbRegistry } from '../arc/stock-verbs.js';
 import { Mind, type MindJSON } from '../mind/mind.js';
 import type { ArcDirector } from '../director/ArcDirector.js';
@@ -8,6 +8,9 @@ import type { WatchKernels } from '../director/Feature.js';
 import { AS_GAMEMASTER } from './gamemaster-verbs.js';
 import { ArcRunner, type ArcRunnerJSON, type RunnerOptions } from './arc-runner.js';
 import type { Character } from './Character.js';
+import { textOf } from '../expr/eval.js';
+import { FORGOTTEN } from '../memory/store.js';
+import { getOrAdd } from '../utils/collections.js';
 
 /** Most rows its table of commanded characters shows: more are reached through `recall` and `observe`. */
 const COMMANDED_ROWS = 30;
@@ -46,6 +49,8 @@ export class Gamemaster<TEntity = unknown> extends ArcRunner<TEntity> {
 	public vantage:string | undefined;
 	private readonly _canCommand:(character:Character<TEntity>)=>boolean;
 	private readonly _director:ArcDirector<TEntity>;
+	/** What `remembers` found in the tick at `at`, by who and tags: each holder's memory is read once a tick, however many watches ask. */
+	private _remembered = { at: NaN, answers: new Map<string, boolean>() };
 
 	constructor(opts:GamemasterOptions<TEntity>) {
 		super(opts);
@@ -101,9 +106,33 @@ export class Gamemaster<TEntity = unknown> extends ArcRunner<TEntity> {
 		return true;
 	}
 
-	/** The characters it commands, as `units`. */
+	/**
+	 * The characters it commands, as `units`; and what only it may read of anyone: `hasTrait(who, trait)`, one of their
+	 * identity's traits, and `remembers(who, ...tags)`, a memory of theirs with all those tags that has not faded.
+	 */
 	public override watchKernels():WatchKernels | undefined {
-		return unitsKernels(this.id, this.getFollowers());
+		const characters = (who:Parameters<typeof idsInVal>[0]):Character<TEntity>[] => idsInVal(who).flatMap((id) => this._director.character(id) ?? []);
+		const every = (who:Parameters<typeof idsInVal>[0] | undefined, holds:(character:Character<TEntity>)=>boolean):boolean => {
+			const found = who === undefined ? [] : characters(who);
+			return found.length > 0 && found.every(holds);
+		};
+		return {
+			...unitsKernels(this.id, this.getFollowers()),
+			functions: {
+				hasTrait: ([who, trait]) => ({ kind: 'bool', value: every(who, (character) => !!trait && !!character.persona.identity.traits?.includes(textOf(trait))) }),
+				remembers: ([who, ...tags]) => ({ kind: 'bool', value: every(who, (character) => this.remembers(character, tags.map(textOf))) }),
+			},
+		};
+	}
+
+	/** Whether `character` has a memory with all of `tags` that has not faded, asked once a tick. */
+	private remembers(character:Character<TEntity>, tags:readonly string[]):boolean {
+		const now = this._director.time;
+		if (this._remembered.at !== now) {
+			this._remembered = { at: now, answers: new Map() };
+		}
+		const { memory } = character.persona;
+		return getOrAdd(this._remembered.answers, [character.id, ...tags].join('\n'), () => memory.all().some((row) => tags.every((tag) => row.tags.includes(tag)) && memory.recallChanceOf(row, now) >= FORGOTTEN));
 	}
 
 	/** The characters it commands, as its director lists them. */

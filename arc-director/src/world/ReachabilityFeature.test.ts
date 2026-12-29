@@ -74,13 +74,13 @@ describe('ReachabilityFeature', () => {
 
 	it('tells a builder when the holder of an open quest has no way to what its watches name', () => {
 		const { director, told } = builder({ open: true });
-		director.withQuests().getQuests()!.load([{ name: 'Loot', giver: 'Gamemaster', writer: 'Gamemaster', holders: ['Player'], text: 'open the chest', since: 0, done: [],
-			arc: [{ verb: 'step', args: { text: 'open the chest', until: 'isNear(me, Chest, 1)' } }] }]);
+		director.withQuests().getQuests()!.load({ quests: [{ name: 'Loot', giver: 'Gamemaster', writer: 'Gamemaster', holders: ['Player'], text: 'open the chest', since: 0, done: [],
+			arc: [{ verb: 'step', args: { text: 'open the chest', until: 'isNear(me, Chest, 1)' } }] }] });
 		director.getReachability()!.buildEnded(director.gamemaster('Gamemaster')!);
 		assert.deepEqual(told, []);
 		const walled = builder({ open: false });
-		walled.director.withQuests().getQuests()!.load([{ name: 'Loot', giver: 'Gamemaster', writer: 'Gamemaster', holders: ['Player'], text: 'open the chest', since: 0, done: [],
-			arc: [{ verb: 'step', args: { text: 'open the chest', until: 'isNear(me, Chest, 1)' } }] }]);
+		walled.director.withQuests().getQuests()!.load({ quests: [{ name: 'Loot', giver: 'Gamemaster', writer: 'Gamemaster', holders: ['Player'], text: 'open the chest', since: 0, done: [],
+			arc: [{ verb: 'step', args: { text: 'open the chest', until: 'isNear(me, Chest, 1)' } }] }] });
 		walled.director.getReachability()!.buildEnded(walled.director.gamemaster('Gamemaster')!);
 		assert.deepEqual(walled.told, ['Player has no way to Hut, HutHall, Chest']);
 	});

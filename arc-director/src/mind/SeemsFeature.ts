@@ -1,6 +1,6 @@
 import type { ArcRunner } from '../character/arc-runner.js';
 import { evaluate, textOf } from '../expr/eval.js';
-import { entityName, ExprError, ScoldReason, type EvalCtx, type ExprVal } from '../expr/expr-types.js';
+import { entityName, ExprError, ScoldReason, type Catalog, type EvalCtx, type ExprVal } from '../expr/expr-types.js';
 import { fillTextHoles, needsFilling } from '../expr/holes.js';
 import { internalsOf } from '../internals.js';
 import { sightTier } from '../perception/sight.js';
@@ -68,22 +68,35 @@ export class SeemsFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (!question) {
 			throw new ExprError('seems asks something: seems(Cliff, "too high to climb") or seems("Bob can\'t climb Cliff")', ScoldReason.Misuse);
 		}
+		const watches = this.director.getFeature(AsyncWatchesFeature<TEntity>)!;
+		return { kind: 'bool', value: watches.answer(`${runner.id}\n${question}`, () => this.answer(this.askOf(runner, question, ctx.catalog))) === true };
+	}
+
+	/**
+	 * Whether `question`, a yes-or-no question in its own words (`Has the Player been cruel to the crew?`), is so as
+	 * `runner` sees it now: asked as `seems` asks, at once, reading the same sections. A story's judge.
+	 */
+	public async ask(runner:ArcRunner<TEntity>, question:string):Promise<boolean> {
+		const catalog = this.director.catalogOf(runner);
+		return this.answer(catalog ? this.askOf(runner, question, catalog) : { runner, mind: runner.mind, question, named: [] });
+	}
+
+	/** `question` as `runner` asks it, with what it names as `catalog` reads each capitalized word. */
+	private askOf(runner:ArcRunner<TEntity>, question:string, catalog:Catalog):SeemsAsk<TEntity> {
 		const named = new Map<string, string>();
 		for (const word of question.match(/\b[A-Z][A-Za-z0-9]*\b/g) ?? []) {
 			// Read as a watch reads the word: a name a listed thing answers to is the list of those.
-			const value = evaluate(word, ctx.catalog).value;
+			const value = evaluate(word, catalog).value;
 			const entity = value?.kind === 'entity' ? value.value : value?.kind === 'list' && value.value.length === 1 && value.value[0].kind === 'entity' ? value.value[0].value : undefined;
 			if (entity && !named.has(entity.id)) {
 				named.set(entity.id, entityName(entity));
 			}
 		}
-		const ask:SeemsAsk<TEntity> = { runner, mind: runner.mind, question, named: [...named].map(([id, name]) => ({ id, name })) };
-		const watches = this.director.getFeature(AsyncWatchesFeature<TEntity>)!;
-		return { kind: 'bool', value: watches.answer(`${runner.id}\n${question}`, () => this.ask(ask)) === true };
+		return { runner, mind: runner.mind, question, named: [...named].map(([id, name]) => ({ id, name })) };
 	}
 
 	/** The System One's yes or no, from what the sections say; the asker's chat model where it has no System One. */
-	private async ask(ask:SeemsAsk<TEntity>):Promise<boolean> {
+	private async answer(ask:SeemsAsk<TEntity>):Promise<boolean> {
 		const { runner, question } = ask;
 		const director = this.director;
 		const own = internalsOf(director).systemOneOf(runner) ?? director.getModel(runner.mind?.setting('model'))?.name;

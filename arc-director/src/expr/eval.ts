@@ -259,7 +259,7 @@ function fieldOf(recv:ExprVal, name:string, ctx:EvalCtx):ExprVal {
 }
 
 /** Every node of `ast`, each before what it holds. */
-function eachNode(ast:Ast, visit:(node:Ast)=>void):void {
+export function eachNode(ast:Ast, visit:(node:Ast)=>void):void {
 	visit(ast);
 	const inner:Ast[] = ast.type === 'call' ? [ast.callee, ...ast.args]
 		: ast.type === 'array' ? ast.items

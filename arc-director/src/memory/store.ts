@@ -19,7 +19,9 @@ export type RestsOn =
 	/** A reply of this mind (an id) was turned down by its reviews. It ends when one of its replies passes them. */
 	| { refused:string }
 	/** This judge (an id) asked for it in its last verdict. Its next verdict, or criteria for a new request, ends it. */
-	| { asked:string };
+	| { asked:string }
+	/** This thread of a story (a quest, by name) is under way: its end ends it (`StoryThread.memories`). */
+	| { quest:string };
 
 /** Whether `held` (a memory, a line, a result) rests on `fact`. */
 export function restsOnFact(held:{ restsOn?:RestsOn }, fact:RestsOn):boolean {
@@ -77,6 +79,11 @@ export interface MemoryRecord {
 	 * them: the eggs one dropped in tears bring the tears back.
 	 */
 	felt?:{ readonly [key:string]:FeelingLevels };
+	/**
+	 * The quest whose outcome it tells, by name (`Contract ended: signed.`): kept in mind while a quest wired to that one
+	 * is under way (`Feature.keptInMind`).
+	 */
+	quest?:string;
 }
 
 export interface MemoryDraft {
@@ -104,6 +111,8 @@ export interface MemoryDraft {
 	restsOn?:RestsOn;
 	/** What it is steeped in, for every holder (`{ sad: 0.8 }`); unset, what each felt as it kept it ({@link MemoryRecord.felt}). */
 	feelings?:FeelingLevels;
+	/** The quest whose outcome it tells ({@link MemoryRecord.quest}). */
+	quest?:string;
 	id?:string;
 }
 
@@ -733,6 +742,7 @@ export class MemoryStore {
 			...draft.stability === undefined ? {} : { stability: draft.stability },
 			...now > timestamp ? { usedAt: now } : {},
 			...draft.restsOn ? { restsOn: { ...draft.restsOn } } : {},
+			...draft.quest === undefined ? {} : { quest: draft.quest },
 			...fields,
 		};
 		// What each who takes it in now feels as it does: its draft's feelings, else its own.

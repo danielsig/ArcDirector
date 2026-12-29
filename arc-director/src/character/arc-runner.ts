@@ -45,7 +45,7 @@ import { Persona, type PersonaJSON } from './Persona.js';
 import { MemoryStore } from '../memory/store.js';
 import type { SayResult, SayTo, SayTone } from '../mind/talk.js';
 import type { TalkFeature } from '../mind/TalkFeature.js';
-import { TUNE_VERB, type Kit, type KitSource } from './character-types.js';
+import { SPAWN_VERB, TUNE_VERB, type Kit, type KitSource } from './character-types.js';
 import type { Scalar } from '../json.js';
 import type { Destination, MoveOpts } from '../world/mover.js';
 import { compact, toMap, uniq } from '../utils/collections.js';
@@ -72,6 +72,20 @@ export const NO_KIT:Kit = Object.freeze({ verbs: [] });
 /** `kit` as it grants: with `tune` where it lists a dial (`Kit.dials`). */
 function granted(kit:Kit):Kit {
 	return kit.dials?.length && !kit.verbs.includes(TUNE_VERB) ? { ...kit, verbs: [...kit.verbs, TUNE_VERB] } : kit;
+}
+
+/**
+ * `kit` with what `grants` add: their verbs and dials, and the kinds of each part that may spawn, every kind where one
+ * of them names none.
+ */
+function withGrants(kit:Kit, grants:readonly Partial<Kit>[]):Kit {
+	if (grants.length === 0) {
+		return kit;
+	}
+	const parts = [kit, ...grants];
+	const spawners = parts.filter((part) => part.verbs?.includes(SPAWN_VERB));
+	const kinds = spawners.some((part) => part.kinds === undefined) ? undefined : uniq(spawners.flatMap((part) => part.kinds ?? []));
+	return { ...kit, verbs: uniq(parts.flatMap((part) => part.verbs ?? [])), dials: uniq(parts.flatMap((part) => part.dials ?? [])), ...kinds ? { kinds } : {} };
 }
 
 /** What a runner needs from its host to run arcs. */
@@ -103,6 +117,8 @@ export type RunnerDeps<TEntity = unknown> = {
 	gameAnswer?:(watch:string)=>boolean | undefined;
 	/** What it may use. Object or callback, fetched every tick, so the host can mutate it in place. */
 	kit:KitSource<TEntity>;
+	/** What it may use beyond its kit now, by what features grant it (`Feature.getGrantedKits`): asked as its kit is. */
+	grantedKits?:()=>readonly Partial<Kit>[];
 	/** Its System One now, or undefined while it has none: the one way it is asked, by the `choose` verb, a merge and {@link ArcRunner.choose}. Without one, the verb is withheld. */
 	systemOne?:()=>ArcPick | undefined;
 	/** Told each step it is about to run, any verb, its group aimed (`Feature.stepStarts`). */
@@ -231,6 +247,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 	private readonly _isThingValue:RunnerDeps['isThingValue'];
 	private readonly _gameAnswer:RunnerDeps['gameAnswer'];
 	private readonly _featuresLetCommand:RunnerDeps<TEntity>['featuresLetCommand'];
+	private readonly _grantedKits:RunnerDeps['grantedKits'];
 	public catalog?:(from?:string)=>Catalog | undefined;
 	/** Object or callback. Assign a new one any time. Fetched every tick. */
 	public kit:KitSource<TEntity>;
@@ -336,6 +353,7 @@ export abstract class ArcRunner<TEntity = unknown> {
 		this._isThingValue = opts.isThingValue;
 		this._gameAnswer = opts.gameAnswer;
 		this._featuresLetCommand = opts.featuresLetCommand;
+		this._grantedKits = opts.grantedKits;
 		this.catalog = opts.catalog;
 		this.kit = opts.kit;
 		hand(this, {
@@ -392,18 +410,18 @@ export abstract class ArcRunner<TEntity = unknown> {
 	}
 
 	/**
-	 * Resolve `kit` (object, getters, or callback), as it grants (`tune` with its dials). Director calls this each tick. A
+	 * Resolve `kit` (object, getters, or callback) with what features grant it, as it grants (`tune` with its dials). Director calls this each tick. A
 	 * callback without a body grants nothing.
 	 */
 	public refreshKit():Kit {
 		const src = this.kit;
 		if (typeof src !== 'function') {
-			this.currentKit = granted(src);
+			this.currentKit = granted(withGrants(src, this._grantedKits?.() ?? []));
 			return this.currentKit;
 		}
 		try {
 			const body = this.body;
-			this.currentKit = body !== undefined ? granted(src(body)) : NO_KIT;
+			this.currentKit = body !== undefined ? granted(withGrants(src(body), this._grantedKits?.() ?? [])) : NO_KIT;
 		}
 		catch {
 			this.currentKit = NO_KIT;

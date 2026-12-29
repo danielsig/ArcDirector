@@ -57,7 +57,7 @@ export { AUDIBLE, DEFAULT_HEARING, LOUD, loudnessFor, type SoundListener, type S
 export { formatInventory, InventoryFeature, itemText, rowsOf } from './perception/carrying.js';
 
 export type { ConversationTurn, FollowUpOptions, LookupRound, ProgramEnd, StepFailure } from './mind/mind-types.js';
-export { GOAL_PINNED_THOUGHTS, TUNE_VERB, type Identity, type Watches } from './character/character-types.js';
+export { GOAL_PINNED_THOUGHTS, SPAWN_VERB, TUNE_VERB, type Identity, type Watches } from './character/character-types.js';
 export { Knows, KNOWS_ALL, NameBook, STRANGER, type Heard, type NameBookJSON, type Naming } from './character/NameBook.js';
 export type { TextSegment } from './character/text-with-ids.js';
 export { Persona, type PersonaJSON, type PersonaSpec } from './character/Persona.js';
@@ -127,7 +127,9 @@ export { VerbConstraintsFeature, type VerbConstraint, type VerbConstraints } fro
 export { AsyncWatchesFeature, type AsyncWatchOptions } from './director/AsyncWatchesFeature.js';
 export { SeemsFeature, type SeemsAsk, type SeemsOptions } from './mind/SeemsFeature.js';
 export { DiceFeature, MAX_DICE, MAX_SIDES, parseDice, rollDice, type DiceOptions, type DiceTerm } from './mind/DiceFeature.js';
-export { QuestsFeature, QUEST_VERB_DEFS, type QuestEvent, type QuestGivingUp, type QuestRecord, type QuestsOptions } from './character/QuestsFeature.js';
+export { QuestsFeature, QUEST_VERB_DEFS, type QuestEvent, type QuestGivingUp, type QuestRecord, type QuestsJSON, type QuestsOptions, type ThreadTries } from './character/QuestsFeature.js';
+export { storyProblems } from './character/story.js';
+export { ThreadState, type Story, type StoryCharacter, type StoryGate, type StoryGoal, type StoryKit, type StoryOptions, type StoryProblem, type StoryRepeat, type StoryStart, type StoryStep, type StoryThread, type ThreadRules, type ThreadStanding } from './character/story-types.js';
 export { WorldbuildingFeature, WORLDBUILDING_VERB_DEFS, type WorldbuildingJSON, type WorldbuildingOptions } from './world/WorldbuildingFeature.js';
 export { alongPath } from './world/formation.js';
 export { Ground, type GroundNames } from './world/points.js';

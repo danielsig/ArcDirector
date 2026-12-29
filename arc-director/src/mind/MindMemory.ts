@@ -12,7 +12,7 @@ import { feelingsIn, type FeelingLevels, type Mood } from '../character/feeling.
 import { centroid, dot, sub, unit } from '../world/vec.js';
 import type { Vec } from '../world/world-types.js';
 import { showInPerson, writerToID } from '../character/person.js';
-import { avg, compact, sumBy, uniq } from '../utils/collections.js';
+import { avg, compact, groupBy, range, sortBy, sumBy, uniq } from '../utils/collections.js';
 import { clamp } from '../utils/numbers.js';
 
 const RECENT_CAP = 8;
@@ -22,6 +22,8 @@ const RECENT_SUMMARY_MAX = 600;
 const RECENT_SEPARATOR = '; ';
 /** Most memories recall shows, however short: those it fits by length are taken from these. */
 const RECALL_ROWS = 16;
+/** The most of `recallLetters` the memories kept in mind take ({@link MemoryHooks.keptInMind}): recall has the rest. */
+const HELD_SHARE = 0.5;
 const BARE_RESULT = new Set(['ok', 'failed', 'stopped']);
 /** Thoughts a muffled line stays in short-term memory. */
 const MUFFLED_THOUGHTS = 2;
@@ -118,6 +120,8 @@ export interface MemoryHooks {
 	stir(id:string, levels:FeelingLevels):void;
 	/** How a turn was said, in words (`growls angrily`), or `''` plainly. */
 	manner(turn:Manner):string;
+	/** Which memories its features keep in mind now (`Feature.keptInMind`); none where they keep none. */
+	keptInMind():((record:MemoryRecord)=>boolean) | undefined;
 }
 
 /**
@@ -727,16 +731,26 @@ export class MindMemory<TEntity = unknown> {
 			const seen = seenID(r);
 			return !!seen && (!!this._seen.salience?.has(seen) || scene.includes(this.inNames(['', seen, ''])));
 		};
+		// What its features keep in mind is taken first, in its share of the room: the newest of each quest's, then the
+		// next newest of each, so one that ended many times leaves room for the others. Recall fills the rest.
+		const letters = this._mind.setting('recallLetters');
+		const keeps = this._hooks.keptInMind();
+		const byQuest = keeps ? [...groupBy(sortBy(persona.memory.all().filter((r) => keeps(r) && !skip(r)), (r) => r.timestamp, 'desc'), (r) => r.quest).values()] : [];
+		const kept = range(Math.max(0, ...byQuest.map((rows) => rows.length))).flatMap((i) => compact(byQuest.map((rows) => rows[i])));
+		const held = this.fitted(kept, letters * HELD_SHARE);
+		const heldIDs = new Set(held.map((r) => r.id));
 		const found = !query.trim() ? [] : persona.memory.recall({
 			query,
 			k: RECALL_ROWS,
 			salience: this._seen.salience,
 			bonds: lens?.bonds,
-			skip,
+			skip: (r) => heldIDs.has(r.id) || skip(r),
 			...meaning,
 		});
-		const recalled = this.fitted(found);
-		persona.memory.used(found.slice(0, recalled.length), this.now);
+		const fit = this.fitted(found, letters - sumBy(held, (r) => r.text.length), held);
+		persona.memory.used([...kept.slice(0, held.length), ...found.slice(0, fit.length - held.length)], this.now);
+		// Kept rows mixed in by age, so none is first for being kept.
+		const recalled = held.length > 0 ? sortBy(fit, (r) => r.timestamp, 'desc') : fit;
 		const listed = new Set(recalled.map((r) => r.id));
 		this._onScreen = (r) => listed.has(r.id) || skip(r);
 		return { recalled, recent, recentSummary: this._recentSummary.map((line) => this.shown(line.text)).join(RECENT_SEPARATOR), conversation };
@@ -961,22 +975,21 @@ export class MindMemory<TEntity = unknown> {
 	}
 
 	/**
-	 * Of `found`, best first, those it is shown as recall shows them ({@link aged}): whole ones in order until the next
-	 * would pass `recallLetters` (a mind setting), the best one always. None is skipped for a shorter one behind it, so a
-	 * weak short memory never takes the place of a strong long one.
+	 * `shown`, then of `found`, best first, those it is shown as recall shows them ({@link aged}): whole ones in order until
+	 * the next would pass `room` letters (`recallLetters`, a mind setting, by default), the first one always. None is
+	 * skipped for a shorter one behind it, so a weak short memory never takes the place of a strong long one.
 	 */
-	private fitted(found:readonly MemoryRecord[]):ShownMemory[] {
-		let room = this._mind.setting('recallLetters');
-		const shown:ShownMemory[] = [];
+	private fitted(found:readonly MemoryRecord[], room = this._mind.setting('recallLetters'), shown:readonly ShownMemory[] = []):ShownMemory[] {
+		const fit = [...shown];
 		for (const record of found) {
 			const text = this.aged(record);
-			if (shown.length > 0 && text.length > room) {
+			if (fit.length > shown.length && text.length > room) {
 				break;
 			}
 			room -= text.length;
-			shown.push({ ...record, text });
+			fit.push({ ...record, text });
 		}
-		return shown;
+		return fit;
 	}
 
 	/**

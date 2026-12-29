@@ -34,6 +34,9 @@ export type Watches = { [name:string]:string };
 /** The verb that sets a dial (`withDials`): a kit that lists a dial has it, last among its verbs. */
 export const TUNE_VERB = 'tune';
 
+/** The verb that puts a kind down (`withWorldbuilding`): a kit that lists kinds may spawn only those. */
+export const SPAWN_VERB = 'spawn';
+
 /**
  * What a character or collective may use, fetched every tick from its `kit`: the verbs it runs, the senses and tools its
  * mind gets, the dials it reads and sets, and how long each verb rests after use. Its lists only pick from what the
@@ -48,6 +51,8 @@ export interface Kit {
 	tools?:readonly string[];
 	/** The dials whose rows it reads and that it sets with `tune` (`withDials`); omitted, none, as a dial changes the game. */
 	dials?:readonly string[];
+	/** The kinds it may `spawn`; omitted, every kind the game has. */
+	kinds?:readonly string[];
 	/** Game seconds after a verb before it may run it again, by verb, over the verb's own (`VerbDef.cooldown`). */
 	cooldowns?:{ readonly [verb:string]:number };
 	/** Game seconds a step takes once in reach, before its effect, by verb, over the verb's own (`VerbDef.duration`): a slower troll. */

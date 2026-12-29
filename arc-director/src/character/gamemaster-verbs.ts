@@ -30,7 +30,7 @@ export type StockGamemasterVerb = keyof typeof STOCK_GAMEMASTER_VERB_DEFS;
  * character's kit has them, as an item's effect runs whatever its holder's kit). So do `open` and `close`, for doors and gates. Its dials, and with them `tune`, are the kit's own.
  */
 export const GAMEMASTER_VERBS:readonly string[] = [
-	'command', 'tell', 'transfer', 'quest', 'drop_quest', 'say', 'set_identity', 'tag', 'untag', 'law', 'unlaw', 'script', 'unscript', 'def', 'when', 'loop', 'if', 'wait', 'pass',
+	'command', 'tell', 'transfer', 'quest', 'drop_quest', 'end_quest', 'say', 'set_identity', 'tag', 'untag', 'law', 'unlaw', 'script', 'unscript', 'def', 'when', 'loop', 'if', 'wait', 'pass',
 	'remember', 'think', 'set_goal', 'drop_goal', 'finish_goal', 'watch', 'unwatch',
 	'spawn', 'move', 'copy', 'remove', 'dig', 'furnish', 'clear', 'zone', 'lay', 'item', 'recipe', 'requirements', 'region', 'unregion', 'relay', 'unrelay', 'add_control', 'remove_control', 'operate', 'add_ui', 'remove_ui', 'arrange', 'hurt', 'revive', 'open', 'close',
 ];

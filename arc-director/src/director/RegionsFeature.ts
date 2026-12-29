@@ -10,11 +10,13 @@ import { isInside } from '../world/placement.js';
 import { internalsOf } from '../internals.js';
 import type { ArcDirector } from './ArcDirector.js';
 import type { Condition, GameWatch, RunnerCall } from './director-types.js';
-import { Feature, type FeatureTick } from './Feature.js';
+import { Feature, type FeatureTick, type WatchKernels } from './Feature.js';
 import { compact, isEqual, sortBy } from '../utils/collections.js';
 import { evaluate } from '../expr/eval.js';
 import { idsInVal } from '../collective/who.js';
 import type { Made } from '../world/worldbuilding-types.js';
+import type { ArcRunner } from '../character/arc-runner.js';
+import type { ExprVal } from '../expr/expr-types.js';
 
 /**
  * Where a region is, in the game's own `Vec`s: a box between two opposite corners (a segment in 1D, a rectangle in
@@ -216,6 +218,27 @@ export class RegionsFeature<TEntity = unknown> extends Feature<TEntity> {
 		};
 		put(spec);
 		return { ok: true, undo: () => put(before) };
+	}
+
+	/**
+	 * `isInRegion(who, region)`: whether `who` (each of a list) is in that region now, as it holds them, by its name or the
+	 * place a written one is on; `isInRegion(region)` asks it of `runner` itself. A region's name the world does not find
+	 * reads as itself.
+	 */
+	public override watchKernels(runner:ArcRunner<TEntity>):WatchKernels {
+		const nameOf = (value:ExprVal | undefined):string => (value?.kind === 'string' ? value.value : value?.kind === 'entity' ? value.value.id : '');
+		return {
+			// A thing of the world keeps its name: `isInRegion` reads a region named as it by that thing too.
+			lookup: (name) => (this._regions.has(name) && this.director.world?.find(name) === undefined ? { kind: 'string', value: name } : undefined),
+			functions: { isInRegion: (args) => {
+				const [who, named] = args.length > 1 ? args : [undefined, args[0]];
+				const name = nameOf(named);
+				const region = this._regions.get(name) ?? this._regions.get(WRITTEN + name) ?? [...this._regions.values()].find((one) => one.name.startsWith(WRITTEN) && one.on === name);
+				const inside = new Set([...region?.inside.keys() ?? []].map((character) => character.id));
+				const ids = who === undefined ? [runner.id] : idsInVal(who);
+				return { kind: 'bool', value: ids.length > 0 && ids.every((id) => inside.has(id)) };
+			} },
+		};
 	}
 
 	/** Add each of `regions` by its name ({@link add}). */

@@ -9,7 +9,7 @@ import type { Collective } from '../collective/Collective.js';
 import type { Mind } from '../mind/mind.js';
 import type { ArcFormat, Manner, MindEvent } from '../mind/mind-types.js';
 import type { ExprVal, NativeFn } from '../expr/expr-types.js';
-import type { KitSource, PersonaGoal } from '../character/character-types.js';
+import type { Kit, KitSource, PersonaGoal } from '../character/character-types.js';
 import type { JsonValue } from '../json.js';
 import type { SeenObject } from '../perception/perception-types.js';
 import { showNamingText, writtenText, type NameOf, type NamingText } from '../character/text-with-ids.js';
@@ -24,6 +24,10 @@ import type { ArcDirector } from './ArcDirector.js';
 import type { ItemRow, ItemWords } from '../perception/carrying.js';
 import type { Order, RunnerCall } from './director-types.js';
 import type { ModelChat } from './ModelSlots.js';
+import type { MemoryRecord } from '../memory/store.js';
+
+/** No kit granted: one list for every runner each tick, so asking makes nothing. */
+const NO_KITS:readonly Partial<Kit>[] = [];
 
 /** What a feature's constructor hands the director that adds it: the one way to set its director. */
 export interface FeatureFields<TEntity> {
@@ -268,6 +272,11 @@ export abstract class Feature<TEntity = unknown> {
 		return undefined;
 	}
 
+	/** What `runner` may use now beyond its own kit (the kits of a story's threads under way for it), added to it each tick. */
+	public getGrantedKits(runner:ArcRunner<TEntity>):readonly Partial<Kit>[] {
+		return NO_KITS;
+	}
+
 	/** What it adds to the watch language for `runner`: bindings (an RTS side's numbers), or kernels of its own. */
 	public watchKernels(runner:ArcRunner<TEntity>):WatchKernels | undefined {
 		return undefined;
@@ -287,6 +296,14 @@ export abstract class Feature<TEntity = unknown> {
 	public async prepare(mind:Mind<TEntity>, chat:ModelChat):Promise<void> {}
 	/** What it adds to `mind`'s prompt this thought. Called once a thought, so it may count thoughts. */
 	public promptPart(mind:Mind<TEntity>):PromptPart | undefined {
+		return undefined;
+	}
+
+	/**
+	 * Which of `mind`'s memories it keeps in mind as its prompt is built: rows of what it remembers taken before recall's,
+	 * in at most half the room recall has, and shown among them by age. None where it keeps none.
+	 */
+	public keptInMind(mind:Mind<TEntity>):((record:MemoryRecord)=>boolean) | undefined {
 		return undefined;
 	}
 

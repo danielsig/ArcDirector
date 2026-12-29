@@ -142,7 +142,7 @@ export class Persona {
 	public addSpecMemories(drafts:readonly MemoryDraft[], fresh:boolean):void {
 		for (const mem of drafts) {
 			const tags = mem.tags ?? [];
-			const kept = { category: mem.category ?? 'episodic', text: mem.text, knownBy: mem.knownBy, writer: mem.writer ?? this.memory.owner, tags, weight: mem.weight, stability: mem.stability, feelings: mem.feelings };
+			const kept = { category: mem.category ?? 'episodic', text: mem.text, knownBy: mem.knownBy, writer: mem.writer ?? this.memory.owner, tags, weight: mem.weight, stability: mem.stability, feelings: mem.feelings, quest: mem.quest };
 			if (!mem.pinned) {
 				if (fresh) {
 					this.memory.add({ ...kept, pinned: false }, mem.timestamp ?? 0);

@@ -564,7 +564,8 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (!this.canBuild(mind.owner) || !Object.keys(WORLDBUILDING_VERB_DEFS).some((verb) => mind.owner.activeVerbs().has(verb))) {
 			return undefined;
 		}
-		const kinds = Object.entries(this._host.spawn ? this._host.getKinds?.() ?? {} : {});
+		const mayPut = mind.owner.currentKit.kinds;
+		const kinds = Object.entries(this._host.spawn ? this._host.getKinds?.() ?? {} : {}).filter(([name]) => !mayPut || mayPut.includes(name));
 		const places = this._host.getPlaces?.() ?? [];
 		const templates = kinds.some(([, kind]) => kind.type === 'character') ? Object.entries(this._host.getTemplates?.() ?? {}) : [];
 		// Shown only to who may build: showing a landmark names it.
@@ -1149,6 +1150,10 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 		}
 		if (!world) {
 			return fail('this world cannot be changed (no withWorld)');
+		}
+		const kinds = runner.currentKit.kinds;
+		if (verb === 'spawn' && !call.isGranted && kinds && !kinds.includes(String(call.args.kind))) {
+			return fail(`you may spawn only ${kinds.join(', ') || 'nothing'}`);
 		}
 		const step:BuildStep = { verb, args: { ...call.args } as { [name:string]:JsonValue }, seed: seedOf(verb, this._journal.length) };
 		if (verb === 'move') {

@@ -690,6 +690,10 @@ export class Mind<TEntity = unknown> {
 		this.settings = { ...settings };
 		this.memory = new MindMemory(this, { events: () => this._pendingEvents, isSelf: (id) => this.isSelf(id), ownKnowers: () => this.ownKnowers(), group: () => this.group(), controls: (id) => this.controls(id), embed: () => this._deps.embed, vectors: () => this._deps.vectors?.() ?? new Map(), moodOf: (id) => this._deps.moodOf?.(id), stir: (id, levels) => this._deps.stir?.(id, levels),
 			hasFallen: (id) => this._deps.hasFallen?.(id) ?? false,
+			keptInMind: () => {
+				const tests = compact((this._deps.features ?? []).map((feature) => feature.keptInMind(this)));
+				return tests.length === 0 ? undefined : (record) => tests.some((keeps) => keeps(record));
+			},
 			manner: (turn) => mannerText(this._deps.features ?? [], turn, (id) => this.nameOf(id)) });
 		hand(this, {
 			attach: (owner, deps) => {

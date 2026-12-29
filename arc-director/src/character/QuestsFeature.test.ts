@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseArcText } from '../arc/arc-parse.js';
 import type { ArcResult } from '../arc/arc-types.js';
+import type { ArcRunner } from './arc-runner.js';
 import { ArcDirector } from '../director/ArcDirector.js';
 import '../director/shortcuts.js';
 import { dummyEntity } from '../expr/natives.js';
@@ -92,7 +93,7 @@ describe('QuestsFeature', () => {
 		assert.match(line, /^- FetchFlour, for Player: Bring Mira two Flour\. Next: Go to the Mill\. Ends: done when flag\("delivered"\) → you pay Player 5 gold; late when quest\.seconds > 100\.$/);
 	});
 
-	it('moves its steps on as the holder sees the world, alternatives or-joined, and pays at once when an ending holds', async () => {
+	it('moves its steps on as its watches hold, alternatives or-joined, and pays at once when an ending holds', async () => {
 		const flags = new Set<string>();
 		const { director, run, events, moves, gold } = await glen(flags);
 		await run(FLOUR);
@@ -109,7 +110,13 @@ describe('QuestsFeature', () => {
 		assert.equal(gold.Mira, 15);
 		const told = director.character('Mira')!.mind!.events().find((e) => e.kind === 'QuestEnded');
 		assert.match(showNamingText(told!.text), /FetchFlour ended: done\. You paid Player 5 gold\./);
-		assert.equal(quests.promptPart(director.character('Mira')!.mind!), undefined, 'an ended quest leaves the prompt');
+		assert.equal(quests.promptPart(director.character('Mira')!.mind!), undefined, 'an ended quest leaves its row');
+		assert.equal(told!.remember, undefined, 'the event is no memory of its own');
+		const outcome = director.character('Mira')!.persona.memory.all().filter((r) => r.quest === 'FetchFlour');
+		assert.equal(outcome.length, 1, 'one memory of how it ended, tied to it');
+		assert.equal(outcome[0].category, 'semantic');
+		assert.deepEqual([...outcome[0].knownBy].sort(), ['Gamemaster', 'Mira', 'Player']);
+		assert.equal(outcome[0].text, 'FetchFlour ended: done. Mira paid Player 5 gold.');
 	});
 
 	it('ends on a failure that pays nothing, and says why a payout the game refuses was not made', async () => {
@@ -387,7 +394,7 @@ describe('a quest on a board', () => {
 		assert.deepEqual(director.character('Player')!.tags, ['GuildMember']);
 	});
 
-	it('takes once per taker, unless it repeats: a repeating copy is gone at its end, and taken again', async () => {
+	it('takes once per taker, unless it repeats: a repeating copy ends, is taken again, and its taker\'s endings are counted on one record', async () => {
 		const flags = new Set<string>();
 		const { director, run, as, quests, reason } = await board(flags);
 		await run('quest(Patrol, on=Board, each=true, text="Patrol") {\n\tending(done, when=flag("done"))\n}');
@@ -401,8 +408,13 @@ describe('a quest on a board', () => {
 		flags.add('done');
 		director.tick(0.1);
 		flags.delete('done');
-		assert.equal(quests.quests.filter((q) => q.name === 'Watch').length, 1, 'the copy is gone');
 		assert.equal((await as('Mira', 'take_quest(Watch)')).status, 'ok');
+		flags.add('done');
+		director.tick(0.1);
+		flags.delete('done');
+		const ended = quests.quests.filter((q) => q.name === 'Watch' && q.ended);
+		assert.deepEqual(ended.map((q) => [q.holders, q.reached?.done?.times]), [[['Mira'], 2]], 'one record of Mira\'s, both runs counted');
+		assert.deepEqual(director.evaluate('Mira', 'timesEnded("Watch")').value, { kind: 'number', value: 2 });
 	});
 
 	const FELLING = `quest(Felling, on=Bram, repeats=true, text="Bram fells a tree for 5 gold") {
@@ -484,5 +496,82 @@ describe('a quest on a board', () => {
 			await sleep(1);
 		}
 		assert.deepEqual(quests.quests[0].holders, [], 'done, and up again');
+	});
+	it('begins a quest where another ended, as hasEnded reads it, and lets its gamemaster rule on one by word', async () => {
+		const flags = new Set<string>();
+		const { director, run, events } = await glen(flags);
+		assert.equal((await run(`quest(Rescue, for=Player, text="Free Mira") {
+	ending(saved, when=flag("saved"))
+	ending(lost, when=flag("lost"))
+}
+quest(Wedding, for=Player, text="Bring Mira a ring") {
+	starting(invited, when=hasEnded(Rescue, "saved"))
+	ending(wed, when=flag("ring"))
+}
+quest(Revenge, for=Player, text="Hunt the chief") {
+	starting(sworn, when=hasEnded(Rescue, "lost"))
+	ending(avenged, when=flag("chief"))
+}`)).status, 'ok');
+		flags.add('saved');
+		director.tick(0.1);
+		const quests = director.getQuests()!;
+		const of = (name:string) => quests.quests.find((q) => q.name === name)!;
+		assert.deepEqual([of('Wedding').holders, of('Revenge').holders], [['Player'], []]);
+		assert.match((await run('end_quest(Wedding, wedd)')).reason as string, /Wedding has no ending "wedd": wed/);
+		assert.equal((await run('end_quest(Revenge, avenged)')).status, 'ok', 'one still waiting is passed over');
+		assert.equal(of('Revenge').ended?.ending, 'avenged');
+		assert.ok(events.some((e) => e.kind === 'ended' && e.quest.name === 'Revenge'));
+		assert.equal(director.isMet('Gamemaster', 'hasEnded(Player, Rescue, "saved") && timesEnded("Rescue", "Revenge.avenged") == 2'), true);
+	});
+
+	it('gives a gamemaster a quest of its own with for=me, and reads a gamemaster\'s quests as it sees the world, the game\'s watches asked of the taker', async () => {
+		const { director, run } = await glen();
+		const askedOf:string[] = [];
+		director.addWatches({ hasRing: (body, runner) => {
+			askedOf.push(runner.id);
+			return false;
+		} });
+		assert.equal((await run('quest(Storm, for=me, text="The city must last five days") {\n\tending(survived, when=quest.seconds > 600)\n}')).status, 'ok');
+		assert.equal((await run('quest(Wedding, for=Player, text="Bring Mira a ring") {\n\tending(wed, when=hasRing)\n}')).status, 'ok');
+		director.tick(0.1);
+		assert.ok(askedOf.includes('Player'));
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		assert.match(director.getQuests()!.promptPart(gamemaster.mind)!.quests!, /^- Storm, yours: The city must last five days\. Ends: survived when quest\.seconds > 600\.$/m);
+	});
+
+	it('shows at most rows quests, those under way first, and counts the rest', async () => {
+		const { director, run } = await glen();
+		director.getQuests()!.configure({ rows: 2 });
+		for (const name of ['A', 'B', 'C']) {
+			await run(`quest(${name}, for=Player, giver=Mira, text="Do ${name}") {\n\tending(done, when=flag("${name}"))\n}`);
+			director.tick(1);
+		}
+		const lines = director.getQuests()!.promptPart(director.character('Mira')!.mind!)!.quests!.split('\n');
+		assert.deepEqual(lines.map((line) => line.slice(0, 4)), ['- C,', '- B,', '(and']);
+	});
+
+	it('reads me in a gamemaster\'s quest as whom it is for, written or not: others are all but them', async () => {
+		const at:{ [id:string]:number[] } = { Player: [0, 0], Wolf: [3, 0], Mira: [500, 0] };
+		const director = await new ArcDirector<string>()
+			.withMind({ arcFormat: ArcFormat.Unconstrained, rethinkingThreshold: 0 })
+			.withIntervals({ watch: 0, think: 0 })
+			.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
+			.withVerbs((v) => v.addStock().addStockGamemaster())
+			.withQuests()
+			.withDefaultKit({ verbs: ['say', 'wait', 'quest'] })
+			.withWorld({ ...OPEN_WORLD, find: (id) => (id === 'Gamemaster' ? undefined : id), getInventory: () => undefined, geometry: { ...OPEN_WORLD.geometry!, nearRadius: 10, getPose: (id) => ({ point: at[id] ?? [900, 900], facing: [0, 1] }) } })
+			.addCharacter('Player')
+			.addCharacter('Wolf')
+			.addCharacter('Mira', { mind: {} })
+			.addGamemaster('Gamemaster')
+			.connect();
+		const post = (runner:ArcRunner<string>, name:string, when:string) => runner.enact(parseArcText(`quest(${name}, for=Player, text="Find the wolf") {\n\tending(found, when=${when})\n}`, runner.activeVerbs()));
+		const gamemaster = director.gamemaster('Gamemaster')!;
+		await post(gamemaster, 'Written', 'isNear(me, Wolf, 10)');
+		await post(gamemaster, 'Unwritten', 'count(others.nearby(10)) > 0');
+		await post(director.character('Mira')!, 'ByMira', 'count(others.nearby(10)) > 0');
+		director.tick(1);
+		await sleep(5);
+		assert.deepEqual(director.getQuests()!.quests.map((q) => [q.name, q.ended?.ending]), [['Written', 'found'], ['Unwritten', 'found'], ['ByMira', 'found']]);
 	});
 });
