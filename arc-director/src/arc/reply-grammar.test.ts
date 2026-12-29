@@ -276,6 +276,15 @@ describe('replyGrammar', () => {
 		}
 	});
 
+	it('reads a name or an unquoted word of up to 64 characters, and refuses a longer one', () => {
+		const fits = 'a'.repeat(64);
+		const tooLong = 'a'.repeat(65);
+		assert.ok(grammar.matches(`let ${fits} = 1\nwait()`));
+		assert.ok(grammar.matches(`follow(${fits})`));
+		assert.equal(grammar.matches(`let ${tooLong} = 1\nwait()`), false);
+		assert.equal(grammar.matches(`follow(${tooLong})`), false);
+	});
+
 	it('refuses an arg of the wrong kind and a bracket left open', () => {
 		for (const text of ['offer(give=Gold9)', 'give(Gold, Bram, five)', 'say(Hello there)', 'say(Hello)', 'say(mood)', 'say(mood + "!")', 'loop { wait()', 'wander(until=some(items.filter("Salt").nearby())', 'say("Hi)']) {
 			assert.equal(grammar.matches(text), false, text);

@@ -14,7 +14,8 @@ import { getOrAdd } from '../utils/collections.js';
  * by the operators the reader reads there, a sentence's `is` not among them; a word operator (`in`) stands apart by a
  * space, so no name splits around one (`Bram.examine(Well)` is no `Bram.exam in e(Well)`). A query alone calls a
  * query, so neither a tool's name with brackets (`recall[query="Salt"]`) nor prose run together by dots
- * (`I.have.ten.gold`) is a test. White space is bounded, so a model cannot fall into writing it forever.
+ * (`I.have.ten.gold`) is a test. White space, a name and an unquoted word are bounded (a name or word to 64
+ * characters), so a model cannot fall into writing one forever.
  */
 const VALUE_RULES = String.raw`join ::= gap ("&&" | "||" | ";") gap | nl
 let ::= "let " name ("." name)* sp "=" sp
@@ -29,12 +30,12 @@ link ::= "." name | "[" inner "]"
 qtail ::= "." name | "." qname "(" inner ")" | "[" inner "]"
 op ::= sp ("==" | "!=" | "<=" | ">=" | "<" | ">" | "+" | "-" | "*" | "/" | "%") sp | blank "in" blank
 operand ::= number | string | bool | "!"? name tail*
-name ::= [A-Za-z_] [A-Za-z0-9_]*
+name ::= [A-Za-z_] [A-Za-z0-9_]{0,63}
 tail ::= "." name | "(" inner ")" | "[" inner "]"
 number ::= "-"? [0-9]+ ("." [0-9]+)? ("s" | "min" | "h")?
 bool ::= "true" | "false"
 string ::= "\"" ([^"\\\n{] | "\\" [^\n] | "{" inner "}")* ("{" ([^"\\\n}] | "\\" [^\n])*)? "\""
-word ::= [^ \t\n,"'(){}\[\]:;=]+
+word ::= [^ \t\n,"'(){}\[\]:;=]{1,64}
 text ::= string | word
 prose ::= string (sp "+" sp operand)*
 quoted ::= "\"" ([^"\\\n(] | "\\" [^\n] | "(" inner ")")* "\""
@@ -295,7 +296,7 @@ export function replyGrammar(catalog:VerbRegistry, tools:{ [name:string]:JsonSch
 		...thought ? ['tseq ::= tstmt (join tstmt)*', `tstmt ::= let? (step | ${thought}) during* | bind`] : [],
 		`step ::= ${[...steps, 'group', 'test', ...hasDef ? ['macro'] : []].join(' | ')}`,
 		...hasDef ? ['macro ::= name "(" inner ")"'] : [],
-		`qname ::= ${[...QUERY_NAMES].map(lit).join(' | ')} | (${QUERY_PREFIXES.map(lit).join(' | ')}) [A-Z] [A-Za-z0-9_]*`,
+		`qname ::= ${[...QUERY_NAMES].map(lit).join(' | ')} | (${QUERY_PREFIXES.map(lit).join(' | ')}) [A-Z] [A-Za-z0-9_]{0,63}`,
 	];
 	const made = [...rules].map(([name, body]) => `${name} ::= ${body}`);
 	return `${[...head, ...made, VALUE_RULES].join('\n')}\n`;
