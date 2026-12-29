@@ -317,6 +317,9 @@ function leave():void {
 				<img src="/logos/x.svg" alt="@DanielSigur on X">
 			</a>
 		</nav>
+		<footer v-if="!setupDone" class="promise">
+			<p>Powered by AI models on your own machine. No cloud or account needed.</p>
+		</footer>
 		<button
 			type="button"
 			class="music"
@@ -435,14 +438,17 @@ function leave():void {
 		linear-gradient(0deg, rgba(12, 7, 2, 0.85), rgba(12, 7, 2, 0.35) 38%, transparent 62%);
 }
 
-/* The init screen, centered in the left half of the screen, over the darkened side of the picture; a narrow window gives it the whole width. */
+/*
+ * The init screen, centered in the left half of the screen, over the darkened side of the picture; a narrow window gives it the whole width.
+ * It ends above the line along the foot of the screen.
+ */
 .column {
 	position: absolute;
 	z-index: 3;
 	left: 0;
 	width: clamp(50%, 760px, 100%);
 	top: 64px;
-	bottom: clamp(16px, 5vh, 40px);
+	bottom: 40px;
 	padding: 0 32px;
 	box-sizing: border-box;
 	display: flex;
@@ -489,6 +495,29 @@ function leave():void {
 .setup p {
 	margin: 2px 0 14px;
 	font-size: 15px;
+}
+
+/* A quiet line centered along the foot of the init screen, saying where the minds run. */
+.promise {
+	position: absolute;
+	z-index: 3;
+	left: 0;
+	right: 0;
+	bottom: 12px;
+	padding: 0 16px;
+	text-align: center;
+	pointer-events: none;
+}
+
+.promise p {
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.3;
+	font-weight: 700;
+	letter-spacing: 0.03em;
+	color: var(--on-world);
+	text-shadow: var(--on-world-edge);
+	opacity: 0.85;
 }
 
 /* The logo with the slogan under it. */
@@ -914,9 +943,9 @@ function leave():void {
 	.column {
 		left: 16px;
 		right: 16px;
-		/* Under the links and the music button. */
+		/* Under the links and the music button, and above the line along the foot, which wraps to two lines here. */
 		top: 80px;
-		bottom: 16px;
+		bottom: 56px;
 		width: auto;
 		padding: 0;
 		justify-content: flex-start;

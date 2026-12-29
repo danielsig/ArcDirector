@@ -3,12 +3,56 @@
 	<head>
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, interactive-widget=resizes-content" />
-		<title>Arc Director Demo</title>
+		<title>ArcDirector: NPCs that think, plan and act, powered by local LLMs</title>
+		<meta name="description" content="ArcDirector is an open source library for game NPCs that plan and act with local LLMs. Play the demo in your browser, with no cloud or account." />
+		<link rel="canonical" href="https://arcdirector.com/" />
 		<link rel="icon" type="image/png" href="/favicon.png" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+		<meta property="og:type" content="website" />
+		<meta property="og:site_name" content="ArcDirector" />
+		<meta property="og:url" content="https://arcdirector.com/" />
+		<meta property="og:title" content="ArcDirector: NPCs that think, plan and act, powered by local LLMs" />
+		<meta property="og:description" content="ArcDirector is an open source library for game NPCs that plan and act with local LLMs. Play the demo in your browser, with no cloud or account." />
+		<meta property="og:image" content="https://arcdirector.com/main_menu_background.jpg" />
+		<meta property="og:image:width" content="2560" />
+		<meta property="og:image:height" content="1440" />
+		<meta property="og:image:alt" content="A knight and a witch in a painted fantasy landscape, the ArcDirector main menu" />
+
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:title" content="ArcDirector: NPCs that think, plan and act, powered by local LLMs" />
+		<meta name="twitter:description" content="ArcDirector is an open source library for game NPCs that plan and act with local LLMs. Play the demo in your browser, with no cloud or account." />
+		<meta name="twitter:image" content="https://arcdirector.com/main_menu_background.jpg" />
+		<meta name="twitter:image:alt" content="A knight and a witch in a painted fantasy landscape, the ArcDirector main menu" />
+
+		<script type="application/ld+json">
+			{
+				"@context": "https://schema.org",
+				"@type": "SoftwareSourceCode",
+				"name": "ArcDirector",
+				"description": "An open source library for game NPCs that think, plan and act, powered by local LLMs, with a playable demo in the browser.",
+				"url": "https://arcdirector.com/",
+				"codeRepository": "https://github.com/danielsig/ArcDirector",
+				"programmingLanguage": "TypeScript",
+				"license": "https://opensource.org/licenses/MIT",
+				"isAccessibleForFree": true
+			}
+		</script>
 	</head>
 	<body>
 		<div id="app"></div>
+		<noscript>
+			<h1>ArcDirector</h1>
+			<p>
+				ArcDirector is an open source library for NPCs that think, plan and act in your game, powered by local LLMs.
+				Each NPC looks around, writes itself a short plan, and carries it out: walking across the map, handing over the key, fighting as a squad.
+				This page is its demo, which runs in your browser with JavaScript on, with no cloud or account.
+			</p>
+			<p>
+				<a href="https://github.com/danielsig/ArcDirector">ArcDirector on GitHub</a> ·
+				<a href="https://www.npmjs.com/package/arc-director">arc-director on npm</a>
+			</p>
+		</noscript>
 		<script type="module" src="/src/mount-app.ts"></script>
 	</body>
 </html>
