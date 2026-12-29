@@ -195,7 +195,7 @@ export type MindSettings = {
 	embedBatch?:number;
 	/**
 	 * The most plain episodic memories its owner keeps: past it the weakest go, the oldest of as weak first. A character of
-	 * a collective with no mind of its own reads its spec's `mind`, then the director's. Default 256.
+	 * a collective with no mind of its own reads its spec's `mind`, then the director's. Unset by default: it keeps every one, and forgets only as the forgetting curve and `forgetFaded` say.
 	 */
 	maxEpisodic?:number;
 	/**
@@ -208,8 +208,11 @@ export type MindSettings = {
 	forgetfulness?:number;
 	/** Thoughts between two {@link Mind.forgetFaded} of its own; 0 never (sleep or the host does it). Default 50. */
 	forgetEvery?:number;
-	/** Memories brought into each prompt, and the most `recall` returns. Default 5. */
-	recallK?:number;
+	/**
+	 * Letters of memories brought into each prompt, and that `recall` returns: the best ones that fit, whole, in order of
+	 * how well they match, and always the best one. Default 600, so short memories let more in.
+	 */
+	recallLetters?:number;
 	/** No `observe` tool. */
 	hideObserve?:boolean;
 	/**
@@ -297,7 +300,7 @@ export const MIND_DEFAULTS = {
 	intrusionCooldown: 45,
 	embedBatch: 64,
 	forgetEvery: 50,
-	recallK: 5,
+	recallLetters: 600,
 	hideObserve: false,
 	offerAppendedCommands: false,
 	language: Language.English,

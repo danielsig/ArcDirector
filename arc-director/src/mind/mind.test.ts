@@ -451,6 +451,35 @@ describe('Agent', () => {
 		assert.deepEqual(await agent.mind!.memory.recall({ query: 'Reaver1' }), ['moments ago: Reaver1 hid a key under the well'], 'how long ago, then what');
 	});
 
+	it('recalls whole memories by how well they match until the next does not fit, and always the best one', async () => {
+		const agent = soloCharacter<Body>({
+			id: 'Brannoc',
+			identity: { role: 'knight' },
+			goals: [{ text: 'Win.' }],
+			provider: new FakeProvider(() => ({ content: 'wait(1)', toolCalls: [] })),
+			...stockVerbs(),
+			tools: {},
+			body: () => ({ paragraph: '' }),
+			model: 'fake',
+		});
+		const memory = agent.mind!.memory;
+		for (const note of ['Reaver1 hid the key under the well.', 'Reaver1 sold a key to a tinker from the far northern hills, who left at dawn on the old road.', 'Reaver1 sleeps.']) {
+			await memory.remember(note);
+		}
+		const best = 'moments ago: Reaver1 hid the key under the well.';
+		const long = 'moments ago: Reaver1 sold a key to a tinker from the far northern hills, who left at dawn on the old road.';
+		const short = 'moments ago: Reaver1 sleeps.';
+		const recalled = async (letters:number):Promise<string[]> => {
+			agent.mind!.settings.recallLetters = letters;
+			return memory.recall({ query: 'Reaver1 key well' });
+		};
+		assert.deepEqual(await recalled(1000), [best, long, short]);
+		assert.deepEqual(await recalled(best.length + short.length), [best], 'the long one ends it: no shorter one behind it is taken in its place');
+		assert.deepEqual(await recalled(1), [best], 'the best one, though it is longer than the room');
+		agent.mind!.settings.recallLetters = 1000;
+		assert.deepEqual(await memory.recall({ query: 'Reaver1 key well', k: 2 }), [best, long], 'a k it is called with caps the rows');
+	});
+
 	it('says its last result once, as Last verb result, not again among the recent lines', async () => {
 		const users:string[] = [];
 		const agent = soloCharacter<Body>({

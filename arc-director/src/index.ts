@@ -44,7 +44,7 @@ export { formatArc, formatArcBlocks, formatStep } from './arc/arc-format.js';
 export { arcFromJSON, arcJSONText, arcToJSON, parseArc } from './arc/wire.js';
 
 export {
-	FORGETFULNESS, MAX_EPISODIC, MemoryPool, MemorySharing, MemoryStore, recallChance, FORGOTTEN, type MemoryCategory, type MemoryDraft, type MemoryHolding, type MemoryJSON, type MemoryRecord, type Meaning, type RestsOn,
+	FORGETFULNESS, MemoryPool, MemorySharing, MemoryStore, recallChance, FORGOTTEN, type MemoryCategory, type MemoryDraft, type MemoryHolding, type MemoryJSON, type MemoryRecord, type Meaning, type RestsOn,
 } from './memory/store.js';
 
 export type { SightOpts, SightClause, Grouper, GrouperCtx, SeenGroup } from './perception/perception-types.js';

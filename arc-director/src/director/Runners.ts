@@ -9,7 +9,7 @@ import { Character, type CharacterJSON } from '../character/Character.js';
 import type { Goal, Kit, KitSource } from '../character/character-types.js';
 import { KNOWS_ALL, type Knows } from '../character/NameBook.js';
 import { Persona } from '../character/Persona.js';
-import { FORGETFULNESS, MAX_EPISODIC, MemoryPool, MemorySharing, type MemoryHolding } from '../memory/store.js';
+import { FORGETFULNESS, MemoryPool, MemorySharing, type MemoryHolding } from '../memory/store.js';
 import { Collective, type CollectiveFields } from '../collective/Collective.js';
 import { Gamemaster, type GamemasterOptions } from '../character/Gamemaster.js';
 import { GAMEMASTER_TOOLS, GAMEMASTER_VERBS } from '../character/gamemaster-verbs.js';
@@ -109,7 +109,7 @@ export class Runners<TEntity> {
 	 * else its spec's `mind`, else the director's, else the library's), and it keeps with each what it is stirred to.
 	 */
 	private readonly _holding:MemoryHolding = {
-		maxEpisodic: (holder) => this.settingOf(holder, 'maxEpisodic') ?? MAX_EPISODIC,
+		maxEpisodic: (holder) => this.settingOf(holder, 'maxEpisodic'),
 		forgetfulness: (holder) => this.settingOf(holder, 'forgetfulness') ?? FORGETFULNESS,
 		feelings: (holder) => this._director.getFeelings()?.stirredOf(holder),
 	};
@@ -904,7 +904,7 @@ export class Runners<TEntity> {
 		}
 		for (const record of keeps ? from.persona.memory.all() : []) {
 			if (!record.knownBy.includes(character.id) && keeps!(record, character)) {
-				record.knownBy.push(character.id);
+				internalsOf(this.pool).know(record, [character.id]);
 			}
 		}
 	}

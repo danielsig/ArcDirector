@@ -2389,7 +2389,7 @@ describe('what each character knows', () => {
 			await dee.mind!.memory.remember(note);
 		}
 		await dee.mind!.memory.remember('Bread is 2 gold at the Mill stall.');
-		dee.mind!.settings.recallK = 1;
+		dee.mind!.settings.recallLetters = 1;
 		assert.deepEqual(dee.mind!.memory.lines('', 'what does bread cost').recalled.map((r) => r.text), ['moments ago: Bread is 2 gold at the Mill stall.'], 'its own name finds none of its notes');
 		director.dispose();
 	});

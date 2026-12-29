@@ -20,6 +20,8 @@ const RECENT_CAP = 8;
 const MAX_CHANGES = 3;
 const RECENT_SUMMARY_MAX = 600;
 const RECENT_SEPARATOR = '; ';
+/** Most memories recall shows, however short: those it fits by length are taken from these. */
+const RECALL_ROWS = 16;
 const BARE_RESULT = new Set(['ok', 'failed', 'stopped']);
 /** Thoughts a muffled line stays in short-term memory. */
 const MUFFLED_THOUGHTS = 2;
@@ -727,14 +729,14 @@ export class MindMemory<TEntity = unknown> {
 		};
 		const found = !query.trim() ? [] : persona.memory.recall({
 			query,
-			k: this._mind.setting('recallK'),
+			k: RECALL_ROWS,
 			salience: this._seen.salience,
 			bonds: lens?.bonds,
 			skip,
 			...meaning,
 		});
-		persona.memory.used(found, this.now);
-		const recalled = found.map((r) => ({ ...r, text: this.aged(r) }));
+		const recalled = this.fitted(found);
+		persona.memory.used(found.slice(0, recalled.length), this.now);
 		const listed = new Set(recalled.map((r) => r.id));
 		this._onScreen = (r) => listed.has(r.id) || skip(r);
 		return { recalled, recent, recentSummary: this._recentSummary.map((line) => this.shown(line.text)).join(RECENT_SEPARATOR), conversation };
@@ -948,13 +950,33 @@ export class MindMemory<TEntity = unknown> {
 	public async recall(args:unknown):Promise<string[]> {
 		const query = recallQuery(args);
 		const row = isRecord(args) ? args : {};
-		const k = typeof row.k === 'number' ? row.k : this._mind.setting('recallK');
+		const k = typeof row.k === 'number' ? row.k : RECALL_ROWS;
 		const searched = this.query(query);
 		const [meaning = {}] = query ? await this.meaning(searched) : [];
 		const memory = this._mind.persona.memory;
 		const found = memory.recall({ query: searched, k, ...meaning, bonds: bondsOf(memory.feelingsToward(this.now, this._mind.thinkThread())), skip: this._onScreen });
-		memory.used(found, this.now);
-		return found.map((r) => this.aged(r));
+		const shown = this.fitted(found);
+		memory.used(found.slice(0, shown.length), this.now);
+		return shown.map((r) => r.text);
+	}
+
+	/**
+	 * Of `found`, best first, those it is shown as recall shows them ({@link aged}): whole ones in order until the next
+	 * would pass `recallLetters` (a mind setting), the best one always. None is skipped for a shorter one behind it, so a
+	 * weak short memory never takes the place of a strong long one.
+	 */
+	private fitted(found:readonly MemoryRecord[]):ShownMemory[] {
+		let room = this._mind.setting('recallLetters');
+		const shown:ShownMemory[] = [];
+		for (const record of found) {
+			const text = this.aged(record);
+			if (shown.length > 0 && text.length > room) {
+				break;
+			}
+			room -= text.length;
+			shown.push({ ...record, text });
+		}
+		return shown;
 	}
 
 	/**

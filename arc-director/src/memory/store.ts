@@ -5,7 +5,7 @@ import { writerToID } from '../character/person.js';
 import type { JsonValue } from '../json.js';
 import type { Vec } from '../world/world-types.js';
 import { feelingsIn, type FeelingLevels } from '../character/feeling.js';
-import { countBy, mapValues, sortBy, toMap, uniq } from '../utils/collections.js';
+import { compact, countBy, getOrAdd, mapValues, maxBy, minBy, sortBy, sumBy, uniq } from '../utils/collections.js';
 import { clamp, round } from '../utils/numbers.js';
 
 export type MemoryCategory = 'episodic' | 'semantic' | 'identity';
@@ -209,13 +209,25 @@ function lexicalTokens(text:string):string[] {
 	return uniq([...names, ...words]);
 }
 
-/** Fraction of query tokens that appear in `text`. Used when embeddings are missing. */
-function lexicalOverlap(query:string, text:string):number {
-	const q = lexicalTokens(query);
+/** Each record's {@link lexicalTokens}, while its text stays the same, so a recall does not read every text again. */
+const TOKENS = new WeakMap<MemoryRecord, { text:string; tokens:ReadonlySet<string> }>();
+
+function tokensOf(record:MemoryRecord):ReadonlySet<string> {
+	const had = TOKENS.get(record);
+	if (had?.text === record.text) {
+		return had.tokens;
+	}
+	const tokens = new Set(lexicalTokens(record.text));
+	TOKENS.set(record, { text: record.text, tokens });
+	return tokens;
+}
+
+/** Fraction of the query's tokens (`q`, {@link lexicalTokens}) that appear in `record`'s text. Used when embeddings are missing. */
+function lexicalOverlap(q:readonly string[], record:MemoryRecord):number {
 	if (q.length === 0) {
 		return 0;
 	}
-	const t = new Set(lexicalTokens(text));
+	const t = tokensOf(record);
 	if (t.size === 0) {
 		return 0;
 	}
@@ -265,8 +277,6 @@ function weightOf(record:MemoryRecord):number {
  * play.
  */
 export const FORGETFULNESS = 60;
-/** The most plain episodic memories a holder keeps, by default. */
-export const MAX_EPISODIC = 256;
 /** A feeling its holder feels at least this strongly as it keeps a memory is kept with it ({@link MemoryRecord.felt}). */
 const FELT = 0.2;
 
@@ -378,14 +388,22 @@ function tagCarriers(records:readonly MemoryRecord[]):Map<string, number> {
 }
 
 /**
- * The tags of `record` among `tags` or whole words of `query` (`bridge` is not in `IronbridgeGate`, nor `rat` in
- * `grate`), as tag hits: the most telling one's {@link specificity}, plus {@link SECOND_TAG} of the next's. So a memory
- * tagged with whom it is about and where outweighs one that shares only the place, and a tag many memories carry counts less.
+ * Which of the tags `carriers` counts are asked: among `tags`, or whole words of `query` (`bridge` is not in
+ * `IronbridgeGate`, nor `rat` in `grate`). Each tag is read once, however many memories carry it.
  */
-function tagged(record:MemoryRecord, tags:readonly string[], query:string, carriers:ReadonlyMap<string, number>):number {
+function tagsAsked(carriers:ReadonlyMap<string, number>, tags:readonly string[], query:string):Set<string> {
 	const q = query.toLowerCase();
 	const asked = new Set(tags.map((x) => x.toLowerCase()));
-	const shared = uniq(record.tags.map((t) => t.toLowerCase())).filter((t) => t.length > 0 && (asked.has(t) || namesWord(q, t)));
+	return new Set([...carriers.keys()].filter((t) => t.length > 0 && (asked.has(t) || namesWord(q, t))));
+}
+
+/**
+ * The tags of `record` that are `asked` ({@link tagsAsked}), as tag hits: the most telling one's {@link specificity},
+ * plus {@link SECOND_TAG} of the next's. So a memory tagged with whom it is about and where outweighs one that shares only
+ * the place, and a tag many memories carry counts less.
+ */
+function tagged(record:MemoryRecord, asked:ReadonlySet<string>, carriers:ReadonlyMap<string, number>):number {
+	const shared = uniq(record.tags.map((t) => t.toLowerCase())).filter((t) => asked.has(t));
 	const [best = 0, next = 0] = shared.map((t) => specificity(carriers.get(t) ?? 1)).sort((a, b) => b - a);
 	return best + SECOND_TAG * next;
 }
@@ -403,19 +421,29 @@ export enum MemorySharing {
  * is), and what it feels as it keeps one. The runners' pool asks its characters and collectives; any other, the defaults.
  */
 export interface MemoryHolding {
-	/** The most plain episodic memories it keeps (`MindSettings.maxEpisodic`). */
-	maxEpisodic(holder:string):number;
+	/** The most plain episodic memories it keeps (`MindSettings.maxEpisodic`); every one when unset. */
+	maxEpisodic(holder:string):number | undefined;
 	/** How fast it forgets (`MindSettings.forgetfulness`, {@link recallChance}). */
 	forgetfulness(holder:string):number;
 	/** What it feels now, kept with each memory it takes in ({@link MemoryRecord.felt}). */
 	feelings(holder:string):FeelingLevels | undefined;
 }
 
-const DEFAULT_HOLDING:MemoryHolding = { maxEpisodic: () => MAX_EPISODIC, forgetfulness: () => FORGETFULNESS, feelings: () => undefined };
+const DEFAULT_HOLDING:MemoryHolding = { maxEpisodic: () => undefined, forgetfulness: () => FORGETFULNESS, feelings: () => undefined };
 
-/** What a pool's constructor hands its views (`internalsOf`): its records, a new record's id, and how each holder keeps them. */
+/**
+ * What a pool's constructor hands its views (`internalsOf`): the records each holder knows, the record of a text, a new
+ * record's id, and how each holder keeps them.
+ */
 export interface MemoryPoolFields {
-	records():MemoryRecord[];
+	/** The first record kept of `text` at `timestamp`, of any holder. */
+	findSame(text:string, timestamp:number):MemoryRecord | undefined;
+	/** The records any of `holders` knows, in the order kept, found by holder without reading the others'. */
+	heldBy(holders:readonly string[]):MemoryRecord[];
+	/** The last record kept that any of `holders` knows. */
+	newestOf(holders:readonly string[]):MemoryRecord | undefined;
+	/** `holders` come to know `record`, which joins the pool if it is new to it. */
+	know(record:MemoryRecord, holders:readonly string[]):void;
 	nextID():string;
 	drop(record:MemoryRecord):void;
 	holding():MemoryHolding;
@@ -461,7 +489,18 @@ function forgetFadedIn(pool:MemoryPoolFields, records:readonly MemoryRecord[], h
  * when one leaves or joins.
  */
 export class MemoryPool {
-	private _records:MemoryRecord[] = [];
+	/** Every record, with its place in the order kept. */
+	private readonly _records = new Map<MemoryRecord, number>();
+	/**
+	 * Each holder's records, so a view reads only its holders'. A record a holder forgot, or the pool dropped, is left in
+	 * until that holder's records are next read, so forgetting changes nothing here.
+	 */
+	private readonly _byHolder = new Map<string, Set<MemoryRecord>>();
+	/** Each text's records, so an event perceived again finds its record without reading the pool. Checked as it is read. */
+	private readonly _byText = new Map<string, Set<MemoryRecord>>();
+	/** Each holder's last record kept. Checked as it is read, and found again from its records when it no longer holds. */
+	private readonly _newest = new Map<string, MemoryRecord>();
+	private _kept = 0;
 	private _next = 1;
 	private readonly _holding:MemoryHolding;
 
@@ -469,20 +508,97 @@ export class MemoryPool {
 	constructor(holding:Partial<MemoryHolding> = {}) {
 		this._holding = { ...DEFAULT_HOLDING, ...holding };
 		hand(this, {
-			records: () => this._records,
+			findSame: (text, timestamp) => this.findSame(text, timestamp),
+			heldBy: (holders) => this.heldBy(holders),
+			newestOf: (holders) => maxBy(compact(holders.map((holder) => this.newest(holder))), (record) => this._records.get(record)!),
+			know: (record, holders) => this.know(record, holders),
 			nextID: () => `mem_${this._next++}`,
 			drop: (record) => {
-				this._records = this._records.filter((r) => r !== record);
+				this._records.delete(record);
 			},
 			holding: () => this._holding,
 		} satisfies MemoryPoolFields);
 	}
 
+	private know(record:MemoryRecord, holders:readonly string[]):void {
+		record.knownBy = union(record.knownBy, holders);
+		if (!this._records.has(record)) {
+			this._records.set(record, this._kept++);
+		}
+		getOrAdd(this._byText, record.text, () => new Set()).add(record);
+		const place = this._records.get(record)!;
+		for (const holder of record.knownBy) {
+			getOrAdd(this._byHolder, holder, () => new Set()).add(record);
+			const had = this._newest.get(holder);
+			// One it no longer holds stays, so its newest is found again from its records as it is read.
+			if (!had || (this.holds(holder, had) && this._records.get(had)! < place)) {
+				this._newest.set(holder, record);
+			}
+		}
+	}
+
+	private holds(holder:string, record:MemoryRecord):boolean {
+		return this._records.has(record) && record.knownBy.includes(holder);
+	}
+
+	private heldBy(holders:readonly string[]):MemoryRecord[] {
+		// Holders who know mostly the same records (a collective's characters): one read of the pool costs less than theirs.
+		if (holders.length > 1 && sumBy(holders, (holder) => this._byHolder.get(holder)?.size ?? 0) > this._records.size) {
+			const asked = new Set(holders);
+			return [...this._records.keys()].filter((record) => record.knownBy.some((id) => asked.has(id)));
+		}
+		const found = new Set<MemoryRecord>();
+		for (const holder of holders) {
+			const held = this._byHolder.get(holder);
+			for (const record of held ?? []) {
+				if (found.has(record)) {
+					continue;
+				}
+				if (this.holds(holder, record)) {
+					found.add(record);
+				}
+				else {
+					held!.delete(record);
+				}
+			}
+		}
+		const list = [...found];
+		const place = (record:MemoryRecord):number => this._records.get(record)!;
+		// A holder's records are in the order it came to know them, which is the order kept unless it learned an old one.
+		return list.every((record, i) => i === 0 || place(list[i - 1]) < place(record)) ? list : sortBy(list, place);
+	}
+
+	private newest(holder:string):MemoryRecord | undefined {
+		const had = this._newest.get(holder);
+		if (!had || this.holds(holder, had)) {
+			return had;
+		}
+		const newest = this.heldBy([holder]).at(-1);
+		if (newest) {
+			this._newest.set(holder, newest);
+		}
+		else {
+			this._newest.delete(holder);
+		}
+		return newest;
+	}
+
+	private findSame(text:string, timestamp:number):MemoryRecord | undefined {
+		const told = this._byText.get(text);
+		for (const record of told ?? []) {
+			if (!this._records.has(record) || record.text !== text) {
+				told!.delete(record);
+			}
+		}
+		const same = [...told ?? []].filter((record) => record.timestamp === timestamp);
+		return minBy(same, (record) => this._records.get(record)!);
+	}
+
 	/** No memory has a meaning ({@link MemoryRecord.embedding}) any more: another model embeds. */
 	public forgetMeaning():void {
-		this._records.forEach((record) => {
+		for (const record of this._records.keys()) {
 			record.embedding = undefined;
-		});
+		}
 	}
 
 	/**
@@ -490,7 +606,7 @@ export class MemoryPool {
 	 * forgets what has faded for it, and memories told alike fold into one ({@link MemoryStore.forgetFaded}).
 	 */
 	public forgetFaded(now:number):void {
-		forgetFadedIn(internalsOf(this), [...this._records], () => true, now);
+		forgetFadedIn(internalsOf(this), [...this._records.keys()], () => true, now);
 	}
 
 	/**
@@ -502,7 +618,7 @@ export class MemoryPool {
 	}
 
 	public toJSON():MemoryJSON[] {
-		return this._records.map((record) => {
+		return [...this._records.keys()].map((record) => {
 			// Its meaning is not kept: a load embeds it again, with whatever model embeds then.
 			const { text, segments, embedding, ...r } = record;
 			return { ...r, text: [...keptText(record)], knownBy: [...r.knownBy], tags: [...r.tags] };
@@ -513,12 +629,7 @@ export class MemoryPool {
 	public static fromJSON(rows:readonly MemoryJSON[], holding?:Partial<MemoryHolding>):MemoryPool {
 		const pool = new MemoryPool(holding);
 		for (const { text, ...row } of rows) {
-			pool._records.push({
-				...row,
-				knownBy: [...row.knownBy],
-				tags: [...row.tags],
-				...textFields(readTextWithIDs(text)),
-			});
+			pool.know({ ...row, knownBy: [], tags: [...row.tags], ...textFields(readTextWithIDs(text)) }, row.knownBy);
 			const n = Number(row.id.replace(/^mem_/, ''));
 			pool._next = Number.isFinite(n) && n >= pool._next ? n + 1 : pool._next;
 		}
@@ -556,10 +667,10 @@ export class MemoryStore {
 	}
 
 	/**
-	 * The most plain episodic memories its owner keeps (`MindSettings.maxEpisodic`): past it the least likely to come back
-	 * go ({@link recallChance}), the least lasting, then the oldest, of as likely first.
+	 * The most plain episodic memories its owner keeps (`MindSettings.maxEpisodic`), every one when unset: past it the
+	 * least likely to come back go ({@link recallChance}), the least lasting, then the oldest, of as likely first.
 	 */
-	public get maxEpisodic():number {
+	public get maxEpisodic():number | undefined {
 		return internalsOf(this._pool).holding().maxEpisodic(this.owner);
 	}
 
@@ -606,8 +717,8 @@ export class MemoryStore {
 		const timestamp = draft.timestamp ?? now;
 		const category = draft.category ?? 'episodic';
 		const knownBy = draft.knownBy ?? [this.owner];
-		const last = perceived ? this.all().at(-1) : undefined;
-		const same = last?.text === fields.text ? last : perceived ? pool.records().find((r) => r.text === fields.text && r.timestamp === timestamp) : undefined;
+		const last = perceived ? pool.newestOf(this._holders()) : undefined;
+		const same = last?.text === fields.text ? last : perceived ? pool.findSame(fields.text, timestamp) : undefined;
 		const rec:MemoryRecord = same ?? {
 			id: draft.id ?? pool.nextID(),
 			category,
@@ -632,22 +743,14 @@ export class MemoryStore {
 		if (felt.length > 0) {
 			rec.felt = { ...rec.felt, ...Object.fromEntries(felt) };
 		}
-		rec.knownBy = union(rec.knownBy, knownBy);
-		if (!same) {
-			pool.records().push(rec);
-		}
+		pool.know(rec, knownBy);
 		this.evict(knownBy, now, rec);
 		return rec;
 	}
 
-	/** Whether one of its holders knows `record`. */
-	private knows(record:MemoryRecord, holders = this._holders()):boolean {
-		return record.knownBy.some((id) => holders.includes(id));
-	}
-
+	/** What its holders know, in the order kept. */
 	public all():MemoryRecord[] {
-		const holders = this._holders();
-		return internalsOf(this._pool).records().filter((r) => this.knows(r, holders));
+		return internalsOf(this._pool).heldBy(this._holders());
 	}
 
 	/**
@@ -669,16 +772,20 @@ export class MemoryStore {
 	}
 
 	/**
-	 * What recall searches: every lasting fact its holders know, and of their plain episodic memories the newest its
-	 * owner's cap allows, so a collective of many characters searches no more than one character does.
+	 * What recall searches: every memory its holders know, or where its owner has a cap, every lasting fact and the newest
+	 * that many plain episodic memories, so a capped collective of many characters searches no more than one character does.
 	 */
 	private recallable():MemoryRecord[] {
 		const all = this.all();
-		const episodic = all.filter((r) => r.category === 'episodic' && !r.pinned);
-		if (episodic.length <= this.maxEpisodic) {
+		const cap = this.maxEpisodic;
+		if (cap === undefined) {
 			return all;
 		}
-		const older = new Set(sortBy(episodic, (r) => r.timestamp, 'desc').slice(this.maxEpisodic));
+		const episodic = all.filter((r) => r.category === 'episodic' && !r.pinned);
+		if (episodic.length <= cap) {
+			return all;
+		}
+		const older = new Set(sortBy(episodic, (r) => r.timestamp, 'desc').slice(cap));
 		return all.filter((r) => !older.has(r));
 	}
 
@@ -702,11 +809,13 @@ export class MemoryStore {
 		const tags = opts.tags ?? [];
 		const recallable = this.recallable();
 		const carriers = tagCarriers(recallable);
+		const askedTags = tagsAsked(carriers, tags, opts.query);
+		const asked = lexicalTokens(opts.query);
 		const scored = recallable
 			.filter((r) => (opts.category === undefined || r.category === opts.category) && !opts.skip?.(r))
 			.map((record) => ({
 				record,
-				value: relevance(record, opts, tagged(record, tags, opts.query, carriers), lexicalOverlap(opts.query, record.text), SALIENCE_BOOST * mostNamed(record, opts.salience ?? [], 0), opts.bonds),
+				value: relevance(record, opts, tagged(record, askedTags, carriers), lexicalOverlap(asked, record), SALIENCE_BOOST * mostNamed(record, opts.salience ?? [], 0), opts.bonds),
 			}))
 			.filter((s) => s.value > 0)
 			// The newer of two as relevant: what is current wins a tie, not what came first.
@@ -738,13 +847,15 @@ export class MemoryStore {
 		let bestScore = opts.threshold ?? 0.55;
 		const recallable = this.recallable();
 		const carriers = tagCarriers(recallable);
+		const askedTags = tagsAsked(carriers, opts.tags ?? [], opts.query);
+		const asked = lexicalTokens(opts.query);
 		for (const record of recallable) {
 			// A pinned memory is in every prompt already.
 			if (record.pinned || opts.skip?.(record)) {
 				continue;
 			}
-			const lex = lexicalOverlap(opts.query, record.text);
-			const tagWeight = tagged(record, opts.tags ?? [], opts.query, carriers);
+			const lex = lexicalOverlap(asked, record);
+			const tagWeight = tagged(record, askedTags, carriers);
 			if (tagWeight === 0 && lex < UNBIDDEN_WORDS && closeness(record, opts) === 0) {
 				continue;
 			}
@@ -826,28 +937,27 @@ export class MemoryStore {
 		const own = others.length === 0 ? record : { ...record, id: pool.nextID(), knownBy: record.knownBy.filter((who) => holders.includes(who)), tags: [...record.tags] };
 		if (own !== record) {
 			record.knownBy = others;
-			pool.records().push(own);
 		}
 		Object.assign(own, textFields(own.writer === undefined ? text : writerToID(text, own.writer)));
 		own.embedding = undefined;
+		// So an event perceived again finds it by its new text.
+		pool.know(own, own.knownBy);
 		return own;
 	}
 
 	/**
-	 * Each of `holders` keeps at most its cap of plain episodic memories: past it, it forgets those least likely to come
-	 * back at `now` (the least lasting, then the oldest, of as likely first), never `added`, the one just kept.
+	 * Each of `holders` with a cap keeps at most that many plain episodic memories: past it, it forgets those least likely
+	 * to come back at `now` (the least lasting, then the oldest, of as likely first), never `added`, the one just kept.
 	 */
 	private evict(holders:readonly string[], now:number, added:MemoryRecord):void {
 		const pool = internalsOf(this._pool);
-		// One pass over the pool: each holder's plain episodic memories.
-		const held = toMap(holders, (holder) => holder, () => [] as MemoryRecord[]);
-		for (const record of pool.records()) {
-			if (record.category === 'episodic' && !record.pinned) {
-				record.knownBy.forEach((who) => held.get(who)?.push(record));
+		for (const holder of holders) {
+			const cap = pool.holding().maxEpisodic(holder);
+			if (cap === undefined) {
+				continue;
 			}
-		}
-		for (const [holder, episodic] of held) {
-			const overflow = episodic.length - pool.holding().maxEpisodic(holder);
+			const episodic = pool.heldBy([holder]).filter((record) => record.category === 'episodic' && !record.pinned);
+			const overflow = episodic.length - cap;
 			if (overflow <= 0) {
 				continue;
 			}

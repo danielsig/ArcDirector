@@ -46,14 +46,67 @@ describe('MemoryPool', () => {
 	});
 
 	it('caps each holder\'s plain episodic memories on its own', () => {
-		const pool = new MemoryPool({ maxEpisodic: (holder) => (holder === 'Bob' ? 2 : 256) });
+		const pool = new MemoryPool({ maxEpisodic: (holder) => (holder === 'Bob' ? 2 : undefined) });
 		const [bob, ann] = [pool.view('Bob'), pool.view('Ann')];
 		for (let t = 0; t < 3; t++) {
 			bob.add({ text: `Bob and Ann saw cart ${t}`, knownBy: ['Bob', 'Ann'], timestamp: t });
 		}
 		assert.deepEqual(bob.all().map((r) => r.text), ['Bob and Ann saw cart 1', 'Bob and Ann saw cart 2']);
-		assert.equal(ann.all().length, 3, 'Ann keeps her own, under her own cap');
-		assert.equal(ann.maxEpisodic, 256);
+		assert.equal(ann.all().length, 3, 'Ann keeps her own, with no cap');
+		assert.equal(ann.maxEpisodic, undefined);
+	});
+
+	it('keeps every memory with no cap, and adds and recalls ten thousand quickly', () => {
+		const store = new MemoryPool().view('Me');
+		const places = ['Mill', 'Bridge', 'Forge', 'Well', 'Market', 'Chapel', 'River', 'Gate'];
+		const people = ['Bram', 'Mira', 'Aldous', 'Wren', 'Tobin', 'Hale'];
+		let start = performance.now();
+		for (let t = 0; t < 10_000; t++) {
+			store.add({ text: `${people[t % 6]} sold ${t % 13} turnips at the ${places[t % 8]} on day ${t}`, tags: [people[t % 6], places[t % 8]], timestamp: t }, t);
+		}
+		const adding = performance.now() - start;
+		assert.equal(store.all().length, 10_000);
+		store.recall({ query: 'Bram', k: 5 });
+		start = performance.now();
+		const found = store.recall({ query: 'What did Wren sell at the Well?', tags: ['Wren'], k: 5 });
+		const recalling = performance.now() - start;
+		assert.deepEqual(found.map((r) => r.timestamp), [9987, 9963, 9939, 9915, 9891], 'the newest of Wren at the Well');
+		assert.ok(adding < 20_000, `adding took ${Math.round(adding)} ms`);
+		assert.ok(recalling < 500, `a recall took ${Math.round(recalling)} ms`);
+	});
+
+	it('finds an event perceived again by its text now, after a rewrite or a removal', () => {
+		const pool = new MemoryPool();
+		const [bob, ann] = [pool.view('Bob'), pool.view('Ann')];
+		const cart = bob.add({ text: 'A cart passed', timestamp: 1 });
+		bob.rewrite(cart.id, 'A wagon passed');
+		const bell = bob.add({ text: 'The bell rang', timestamp: 2 });
+		bob.remove(bell.id);
+		assert.equal(internalsOf(ann).perceive({ text: ['A wagon passed'], timestamp: 1 }), cart, 'found by its new text');
+		assert.notEqual(internalsOf(ann).perceive({ text: ['A cart passed'], timestamp: 1 }), cart, 'not by its old one');
+		assert.equal(internalsOf(bob).perceive({ text: ['A wagon passed'], timestamp: 5 }), cart, 'the newest Bob still holds, the same line again');
+	});
+
+	it('finds each holder\'s records through add, sharing, rewrite, removal and load', () => {
+		const { pool, bob, ann, hive } = street();
+		const cart = bob.add({ text: 'A cart passed', timestamp: 1 });
+		const bell = ann.add({ text: 'The bell rang', timestamp: 2 });
+		internalsOf(ann).perceive({ text: ['A cart passed'], timestamp: 1 });
+		assert.deepEqual(ann.all().map((r) => r.text), ['A cart passed', 'The bell rang'], 'sharing: in the order kept, not learned');
+		const dog = bob.add({ text: 'A dog barked', timestamp: 3 });
+		internalsOf(pool).know(dog, ['Ann']);
+		assert.deepEqual(ann.all().map((r) => r.id), [cart.id, bell.id, dog.id]);
+		const moved = bob.rewrite(cart.id, 'A wagon passed')!;
+		assert.deepEqual(bob.all().map((r) => r.text), ['A dog barked', 'A wagon passed']);
+		assert.deepEqual(ann.all().map((r) => r.text), ['A cart passed', 'The bell rang', 'A dog barked']);
+		assert.equal(ann.remove(bell.id), true);
+		assert.equal(bob.remove(dog.id), true);
+		assert.deepEqual(ann.all().map((r) => r.text), ['A cart passed', 'A dog barked']);
+		assert.deepEqual(hive.all().map((r) => r.text), ['A cart passed', 'A dog barked', 'A wagon passed']);
+		const loaded = MemoryPool.fromJSON(pool.toJSON());
+		assert.deepEqual(loaded.view('Bob').all().map((r) => r.text), ['A wagon passed']);
+		assert.deepEqual(loaded.view('Ann').all().map((r) => r.text), ['A cart passed', 'A dog barked']);
+		assert.equal(moved.knownBy.join(), 'Bob');
 	});
 });
 
