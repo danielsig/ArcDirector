@@ -47,6 +47,8 @@ const live = usePrefs();
 const session = inject(sessionKey);
 /** The day's dial stands left of the minimap, its middle level with the minimap's. */
 const DIAL_GAP = 26;
+/** The hotbar keeps clear of the minimap and the day's dial at the foot: their reach from the right edge, its own 16px from the left, and a gap. */
+const clearRight = (day:boolean):string => `calc(${16 + MINIMAP_SIZE + 16 + 8}px${day ? ` + ${DIAL_GAP}px + var(--dial-width)` : ''})`;
 
 /** The HUD's own parts at the edges of the screen, which the game's screen panels keep clear of. */
 const furnitureParts = ['hearts', 'counts', 'goals', 'inventory', 'touch', 'say', 'agent', 'aiLog', 'minimap', 'dial', 'quick', 'menu', 'keyHints'].map((name) => useTemplateRef<ComponentPublicInstance>(name));
@@ -64,7 +66,7 @@ function furniture():Element[] {
 		<HudHearts v-if="live.player === 'participant'" ref="hearts" :hud="hud" />
 		<HudGoals ref="goals" :hud="hud" />
 		<HudCounts v-if="live.player === 'participant'" ref="counts" :hud="hud" />
-		<HudInventory v-if="!hud.agent || live.player !== 'camera'" ref="inventory" :hud="hud" />
+		<HudInventory v-if="!hud.agent || live.player !== 'camera'" ref="inventory" :hud="hud" :style="{ '--clear-right': clearRight(!!hud.day) }" />
 		<HudTouch v-if="hud.touch && live.player !== 'camera' && !hud.menuOpen" ref="touch" :hud="hud" />
 		<HudMessage :hud="hud" />
 		<!-- With the pointer locked, what the middle of the screen aims at; it fills when something is aimed at. -->
@@ -109,6 +111,15 @@ function furniture():Element[] {
 	inset: 0;
 	z-index: 5;
 	pointer-events: none;
+}
+
+/* The buttons along the top, smaller and closer, so the back and restart buttons stay clear of the row at the right. */
+@media (max-width: 460px) {
+	.hud-layer {
+		--btn: 44px;
+		--menu-btn: 88px;
+		--btn-gap: 6px;
+	}
 }
 
 /* Placed beside the minimap (which stands 16px in from the corner); its middle on the minimap's. */

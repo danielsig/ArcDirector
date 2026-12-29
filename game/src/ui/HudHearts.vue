@@ -110,6 +110,23 @@ function wedge(fill:number):string {
 	filter: drop-shadow(var(--shadow));
 }
 
+/*
+ * Too narrow for ten hearts between the corner buttons and the row at the right (HudQuick, HudGuide, HudMenu): under
+ * the buttons instead, smaller, so ten still fit across a phone. The gold (HudCounts) follows them down.
+ */
+@media (max-width: 920px) {
+	.hud-hearts {
+		top: calc(26px + var(--btn));
+		left: 10px;
+		gap: 3px;
+	}
+
+	.heart {
+		width: 30px;
+		height: 30px;
+	}
+}
+
 .empty .shade {
 	fill: #1a1220;
 }

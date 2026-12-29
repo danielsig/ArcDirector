@@ -469,7 +469,7 @@ function pct(n:number):string {
 	right: 14px;
 	z-index: 3;
 	/* Fixed, so the buttons left of it (HudGuide, HudQuick) can line up beside it. */
-	width: 112px;
+	width: var(--menu-btn);
 	height: var(--btn);
 	padding: 0;
 	pointer-events: auto;

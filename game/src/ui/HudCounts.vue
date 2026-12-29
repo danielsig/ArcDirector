@@ -26,6 +26,14 @@ defineProps<{
 	pointer-events: none;
 }
 
+/* Under the hearts where they move below the buttons (HudHearts). */
+@media (max-width: 920px) {
+	.hud-counts {
+		top: calc(66px + var(--btn));
+		left: 12px;
+	}
+}
+
 .row {
 	display: flex;
 	align-items: center;

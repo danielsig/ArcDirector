@@ -59,6 +59,11 @@
 	--radius-small: 10px;
 	--radius-panel: 20px;
 	--btn: 60px;
+	/* The top-right Menu button (HudMenu), and the space between it and each round button left of it */
+	--menu-btn: 112px;
+	--btn-gap: 12px;
+	/* The day's dial (HudSkyDial), which the hotbar keeps clear of (HudLayer) */
+	--dial-width: 92px;
 
 	/* Shadows: everything sits on a short drop of dark brown */
 	--shadow: 0 3px 0 rgba(58, 36, 18, 0.35);

@@ -1,9 +1,24 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import type { HudModel } from './hud-model';
 
-defineProps<{
+const props = defineProps<{
 	hud:HudModel;
 }>();
+
+/**
+ * Beside the character, on its side; near an edge of the screen it shifts in over the character, so a card as wide as
+ * it can be (`--most`) stays a margin (`--edge`) inside.
+ */
+const place = computed(() => {
+	const at = props.hud.inspect;
+	if (!at) {
+		return {};
+	}
+	return at.side === 'left'
+		? { right: `max(var(--edge), min(calc(100% - ${at.x}px), calc(100% - var(--most) - var(--edge))))`, top: `${at.y}px` }
+		: { left: `max(var(--edge), min(${at.x}px, calc(100% - var(--most) - var(--edge))))`, top: `${at.y}px` };
+});
 </script>
 
 <template>
@@ -11,8 +26,7 @@ defineProps<{
 		<aside
 			v-if="hud.inspect"
 			class="hud-inspect"
-			:class="hud.inspect.side"
-			:style="{ left: `${hud.inspect.x}px`, top: `${hud.inspect.y}px` }"
+			:style="place"
 			:aria-label="`About ${hud.inspect.name}`"
 		>
 			<header>
@@ -43,10 +57,12 @@ defineProps<{
 <style scoped>
 /* A parchment card beside the character (`Scene.inspect`), vertically centered on them, on the side away from the middle, over the screen panels (HudScreen) that come before it. */
 .hud-inspect {
+	--most: 230px;
+	--edge: 8px;
 	position: absolute;
 	z-index: var(--z-overlay);
 	width: max-content;
-	max-width: 230px;
+	max-width: var(--most);
 	padding: 8px 10px;
 	transform: translateY(-50%);
 	font: 12px/1.35 var(--font);
@@ -56,10 +72,6 @@ defineProps<{
 	border-radius: var(--radius-small);
 	box-shadow: var(--shadow);
 	pointer-events: none;
-}
-
-.hud-inspect.left {
-	transform: translate(-100%, -50%);
 }
 
 header {

@@ -120,8 +120,8 @@ onUnmounted(() => {
 
 <style scoped>
 .guide {
-	/* Left of Menu (14 + 112 + 12). */
-	right: 138px;
+	/* Left of Menu. */
+	right: calc(14px + var(--menu-btn) + var(--btn-gap));
 }
 
 .guide svg {

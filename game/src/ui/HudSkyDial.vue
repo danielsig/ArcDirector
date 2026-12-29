@@ -347,7 +347,7 @@ onBeforeUnmount(() => clearTimeout(burstTimer));
 .sky-dial {
 	position: relative;
 	/* The knob keeps the arc's size: 1.15 px to the picture's unit. */
-	width: 92px;
+	width: var(--dial-width);
 	margin: 0 auto;
 	pointer-events: none;
 }

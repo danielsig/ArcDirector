@@ -48,12 +48,15 @@ const live = usePrefs();
 	color: #d8cba8;
 	text-shadow: 0 1px 0 #1a1208;
 	pointer-events: none;
-	max-width: 48%;
+	/* `--clear-right`: what stands along the foot at the right (the day's dial, the minimap), set by HudLayer. */
+	max-width: min(48%, calc(100% - var(--clear-right, 0px)));
 }
 
 .line {
 	display: flex;
-	gap: 12px;
+	flex-wrap: wrap;
+	column-gap: 12px;
+	row-gap: 2px;
 	margin-bottom: 6px;
 	opacity: 0.85;
 }
@@ -82,7 +85,7 @@ const live = usePrefs();
 
 /* Under a finger: big enough to hit, on one row so the stick above stays clear. */
 .touch {
-	max-width: 62%;
+	max-width: min(62%, calc(100% - var(--clear-right, 0px)));
 	font-size: 14px;
 }
 

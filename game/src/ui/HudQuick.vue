@@ -133,13 +133,13 @@ function cycleSound():void {
 	left: 58px;
 }
 
-/* In a row left of the guide's button (HudGuide), 72px apart. */
+/* In a row left of the guide's button (HudGuide), a button and a gap apart. */
 .minds {
-	right: 210px;
+	right: calc(14px + var(--menu-btn) + 2 * var(--btn-gap) + var(--btn));
 }
 
 .sound {
-	right: 282px;
+	right: calc(14px + var(--menu-btn) + 3 * var(--btn-gap) + 2 * var(--btn));
 }
 
 .minds svg {
