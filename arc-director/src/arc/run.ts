@@ -3,6 +3,8 @@ import { showNamingText, type NamingText } from '../character/text-with-ids.js';
 import { argKind, TEST_VERB, type VerbRegistry } from './stock-verbs.js';
 import { ArcError, isArc, runsInProgram, type Arc, type ArcResult, type Step, type StepArg } from './arc-types.js';
 import { expandDef } from './arc-defs.js';
+import { HOLE_KINDS } from './arc-format.js';
+import { needsFilling } from '../expr/holes.js';
 import { showIDList } from './id-list.js';
 import { evaluate, scalarOf } from '../expr/eval.js';
 import { parse } from '../expr/expr-parse.js';
@@ -541,6 +543,12 @@ export function interpolateStep(step:Step, session:ArcSession):Step | ArcResult 
 		const handed = [...session.bindings].filter(([name]) => !own.has(name));
 		const unset = new Set(handed.filter(([, value]) => value.kind === 'absent').map(([name]) => name));
 		const given = new Map(handed.filter(([name]) => !unset.has(name)).map(([name, value]) => [name, fillOf(value, catalog)]));
+		// Its own text's holes read the names given too: `let n = 3 ; say("I have {n} pelts")`.
+		const holed = Object.keys(args).filter((key) => typeof args[key] === 'string' && HOLE_KINDS.has(argKind(session.verbs?.find(step.verb), key)) && needsFilling(args[key]));
+		if (holed.length > 0 && handed.length > 0) {
+			const [text] = expandDef({ params: [...given.keys()], arc: [{ verb: step.verb, args: Object.fromEntries(holed.map((key) => [key, args[key]])) }] }, Object.fromEntries(given), session.verbs, undefined, unset);
+			Object.assign(args, text.args);
+		}
 		if (handed.length > 0) {
 			for (const [key, value] of Object.entries(args)) {
 				if (isArc(value)) {

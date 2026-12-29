@@ -17,7 +17,7 @@ Short-term memory (later line wins. Sight is what is true now: check it before y
 Goals (highest first):
 - Keep the gate
 
-Revise goals if what you just learned changes what you must do. Harm, theft, and threats outrank standing work — put that first in goals. Do not change identity unless who you are has actually changed for good. Leave set_identity out otherwise. Do not rewrite the role to summarize this moment. Reply with only Arc text, one verb per line: set_goal(goal, priority?) adds a goal, drop_goal(goal?) drops one (the last if none is named), finish_goal(goal?) ends one that is done, set_identity(role?, traits?) changes who you are. Name every argument, as in set_goal(goal=what you want, priority=2). Reply with nothing if nothing changes. Keep at most 5 goals. Do not emit movement.
+Revise goals if what you just learned changes what you must do. Harm, theft, and threats outrank standing work — put that first in goals. Do not change identity unless who you are has actually changed for good. Leave set_identity out otherwise. Do not rewrite the role to summarize this moment. Reply with only Arc text, one verb per line: set_goal(goal, priority?) adds a goal, drop_goal(goal?) drops one (the last if none is named), finish_goal(goal?) ends one that is done, set_identity(role?, traits?) changes who you are. Name every argument, as in set_goal(goal="what you want", priority=2). Reply with nothing if nothing changes. Keep at most 5 goals. Do not emit movement.
 
 # request 2
 model: "fake"

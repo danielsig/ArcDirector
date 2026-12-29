@@ -7,6 +7,8 @@ import {
 	isReasoningModel,
 	modelIDsMatch,
 	pickReasoningOption,
+	reasoningGrammar,
+	reasonsInTags,
 	reasoningOffMode,
 	reasoningTagsOf,
 	ReasoningOff,
@@ -94,7 +96,7 @@ export type ModelSettings = {
 };
 
 /** A reply as it came over the wire, or the reasoning so far when the reasoning budget cut it off. */
-type Got = { json:{ [key:string]:unknown }; firstMs?:number; wallMs:number; cutReasoning?:string };
+type Got = { json:{ [key:string]:unknown }; firstMs?:number; wallMs:number; cutReasoning?:string; grammarRefused?:string };
 
 export type HttpProviderConfig = {
 	baseURL?:string;
@@ -133,6 +135,12 @@ export type HttpProviderConfig = {
 	 * reasoning off. Those go to chat completions, since LM Studio's responses API ignores the field.
 	 */
 	budgetTurns?:'all' | 'own';
+	/**
+	 * The body field a server that holds an answer to a GBNF grammar takes it in (llama.cpp's `grammar`): a request's
+	 * {@link ChatRequest.grammar} is sent there, after a `root` rule that lets the model's reasoning through first where
+	 * it reasons. Unset, no grammar is sent, and {@link HttpProvider.takesGrammar} says no.
+	 */
+	grammarField?:string;
 };
 
 /** `messages` with the model's reasoning turned off: `/no_think` at the end of the first system message, or a system message of its own. */
@@ -589,6 +597,9 @@ export class HttpProvider implements InferenceProvider {
 	private readonly _applyPromptTemplateFn:ApplyPromptTemplate | undefined;
 	private readonly _budgetField:string | undefined;
 	private readonly _budgetTurns:'all' | 'own';
+	private readonly _grammarField:string | undefined;
+	/** Models whose server turned a grammar down: they are sent none from then on. */
+	private readonly _refusesGrammar = new Set<string>();
 	/** The models LM Studio lists, as it last did. */
 	private _catalog:ModelInfo[] = [];
 	/** Models the host configured on this server: each loads with its own settings, and none unloads another. */
@@ -617,6 +628,7 @@ export class HttpProvider implements InferenceProvider {
 		this._applyPromptTemplateFn = config.applyPromptTemplate;
 		this._budgetField = config.budgetField;
 		this._budgetTurns = config.budgetTurns ?? 'all';
+		this._grammarField = config.grammarField;
 		this._loader = new LMStudioLoader({
 			url: (path) => joinURL(this.rootURL, path),
 			fetch: this._fetchImpl,
@@ -646,6 +658,18 @@ export class HttpProvider implements InferenceProvider {
 	/** Loads `model` now as configured, where the server loads models itself; elsewhere its first request does. */
 	public async loadModel(model:string):Promise<void> {
 		await this._loader.ensureReady(model);
+	}
+
+	/**
+	 * Whether `model`'s answers are held to a grammar here: this server takes one, has not turned one down for it, and
+	 * the model does not reason as it is set (nor reasons whatever it is told), or its reasoning can be let through ahead
+	 * of the answer ({@link reasoningGrammar}).
+	 */
+	public takesGrammar(model:string):boolean {
+		if (!this._grammarField || this._refusesGrammar.has(model)) {
+			return false;
+		}
+		return this.grammarRoot(model, (this.settingsOf(model).enableReasoning ?? this._enableReasoning) || !this.canStopReasoning(model)) !== undefined;
 	}
 
 	/** `model` is no longer configured: it runs with the provider's config, and loading another may unload it. */
@@ -822,9 +846,14 @@ export class HttpProvider implements InferenceProvider {
 		}, findModel(this._catalog, model));
 	}
 
-	/** Whether `req` reasons: as asked, else as its model or this provider says, and only while its thought allows it some. */
+	/**
+	 * Whether `req` reasons: as asked, else as its model or this provider says, and only while its thought allows it some.
+	 * A request held to a grammar on a model that takes one only while it does not reason answers without reasoning, so
+	 * its answer is still held.
+	 */
 	private reasoningOn(req:ChatRequest):boolean {
-		return (req.enableReasoning ?? this.settingsOf(req.model).enableReasoning ?? this._enableReasoning) && this.reasoningAllowance(req) !== 0;
+		const asked = (req.enableReasoning ?? this.settingsOf(req.model).enableReasoning ?? this._enableReasoning) && this.reasoningAllowance(req) !== 0;
+		return asked && !(req.grammar && this.takesGrammar(req.model) && this.grammarRoot(req.model, true) === undefined);
 	}
 
 	/**
@@ -868,6 +897,32 @@ export class HttpProvider implements InferenceProvider {
 		return findModel(this._catalog, model)?.reasoning?.allowed.includes('off') ?? true;
 	}
 
+	/**
+	 * The grammar `req` is sent in `grammarField`: its own rules after a `root` that leads to their `reply`, through the
+	 * model's reasoning block where it reasons (or cannot stop). None where this server takes none, turned one down for
+	 * the model, or its reasoning cannot be written in one: the answer is then free.
+	 */
+	private sentGrammar(req:ChatRequest):string | undefined {
+		if (!req.grammar || !this._grammarField || this._refusesGrammar.has(req.model)) {
+			return undefined;
+		}
+		const root = this.grammarRoot(req.model, this.reasoningOn(req) || !this.canStopReasoning(req.model));
+		return root === undefined ? undefined : `${root}\n${req.grammar}`;
+	}
+
+	/**
+	 * The `root` rule of a grammar for `model`: the reply, after its reasoning block where it reasons and is known to
+	 * reason in tags ({@link reasonsInTags}); undefined where those tags are no one token each, so no rule can hold them.
+	 * A model not known to reason is sent no reasoning block, which would name tokens its vocabulary may not have.
+	 */
+	private grammarRoot(model:string, reasons:boolean):string | undefined {
+		if (!reasons || !(reasonsInTags(model) || findModel(this._catalog, model)?.reasoning?.allowed.some((option) => option !== 'off'))) {
+			return 'root ::= reply';
+		}
+		const block = reasoningGrammar(model);
+		return block === undefined ? undefined : `root ::= ${block} reply`;
+	}
+
 	/** The reasoning budget `req` is sent in `budgetField`, for the server to end its reasoning at. */
 	private sentBudget(req:ChatRequest):number | undefined {
 		if (!this._budgetField) {
@@ -901,7 +956,7 @@ export class HttpProvider implements InferenceProvider {
 		let messages = req.messages;
 		// llama.cpp feeds a trailing assistant message to the JSON-schema grammar.
 		// A reasoning-tag or Harmony prefill starts with `<`, which empties that stack.
-		const grammar = req.responseFormat !== undefined;
+		const isSchemaHeld = req.responseFormat !== undefined;
 		if (reasoningOn && reasoningModel) {
 			return messages;
 		}
@@ -909,7 +964,7 @@ export class HttpProvider implements InferenceProvider {
 		if (off === ReasoningOff.NoThink) {
 			messages = withoutReasoning(messages);
 		}
-		if (grammar) {
+		if (isSchemaHeld) {
 			return messages;
 		}
 		const prefill = await this.reasoningOffPrefill(req.model, reasoningOn);
@@ -939,6 +994,11 @@ export class HttpProvider implements InferenceProvider {
 		const tokens = req.tokens ?? new TokenRatio();
 		const prompt = promptTokens(body, tokens) + (held.length > 0 ? promptTokens({ held }, tokens) : 0);
 		const { cap, least } = this.outputCap(req, prompt);
+		// Added once the prompt is counted: a grammar is no prompt.
+		const grammar = this.sentGrammar(req);
+		if (this._grammarField && grammar !== undefined) {
+			body[this._grammarField] = grammar;
+		}
 		if (cap !== undefined) {
 			body[wire.capField] = cap;
 		}
@@ -946,19 +1006,19 @@ export class HttpProvider implements InferenceProvider {
 		const wrapUpAt = this.wrapUpAt(req);
 		const got = whole === undefined ? await this.postChat(wire, body, req, wrapUpAt)
 			: await this.roomOf(req.model).run(whole, Math.ceil(prompt * PROMPT_SLACK) + least, () => this.postChat(wire, body, req, wrapUpAt), req.signal);
-		const allowed = this.reasoningOn(req) && allowance !== undefined ? { reasoningAllowance: allowance } : {};
+		const noted = { ...this.reasoningOn(req) && allowance !== undefined ? { reasoningAllowance: allowance } : {}, ...got.grammarRefused !== undefined ? { grammarRefused: got.grammarRefused } : {} };
 		// Stopped at its wrap-up point: ask once more, with its thought so far and the wrap-up line, for the rest of its budget.
 		if (got.cutReasoning !== undefined && wrapUpAt !== undefined && allowance !== undefined) {
 			const thought = cleanReasoning(got.cutReasoning);
 			const rest = { ...req, reasoningBudget: allowance - wrapUpAt, reasoningWrapUpAt: undefined, reasoningSpent: undefined };
 			const then = await this.chatVia(wire, rest, [...messages, { role: 'assistant', content: thought }, { role: 'user', content: req.reasoningWrapUpLine ?? DEFAULT_WRAP_UP_LINE }], extra, held);
-			return { res: { ...then.res, reasoning: [thought, then.res.reasoning].filter(Boolean).join('\n'), ...allowed }, json: then.json };
+			return { res: { ...then.res, reasoning: [thought, then.res.reasoning].filter(Boolean).join('\n'), ...noted }, json: then.json };
 		}
 		if (got.cutReasoning !== undefined) {
-			return { res: { ...cutReasoningReply(got), ...allowed }, json: got.json };
+			return { res: { ...cutReasoningReply(got), ...noted }, json: got.json };
 		}
 		const timings = parseChatTimings(got.json);
-		return { res: { ...wire.parse(got.json), ...timings, ...mergeClientTimings(timings, got.firstMs, got.wallMs), ...allowed }, json: got.json };
+		return { res: { ...wire.parse(got.json), ...timings, ...mergeClientTimings(timings, got.firstMs, got.wallMs), ...noted }, json: got.json };
 	}
 
 	/** Over the responses API, continuing the request's thread from the stored reply it best extends. */
@@ -1029,10 +1089,10 @@ export class HttpProvider implements InferenceProvider {
 
 	private async dispatchChat(req:ChatRequest):Promise<ChatResponse> {
 		const messages = await this.prepareMessages(req);
-		// LM Studio's responses API ignores `text.format`, so a schema the answer must follow goes to chat completions, as
-		// does a thought the server ends.
+		// LM Studio's responses API ignores `text.format`, so a schema or grammar the answer must follow goes to chat
+		// completions, as does a thought the server ends.
 		const ended = this._budgetTurns === 'own' && this.sentBudget(req) !== undefined;
-		if (!req.responseFormat && !ended && (this._responses === true || (this._responses !== false && this._loader.present))) {
+		if (!req.responseFormat && this.sentGrammar(req) === undefined && !ended && (this._responses === true || (this._responses !== false && this._loader.present))) {
 			try {
 				return await this.chatResponses(req, messages);
 			}
@@ -1097,6 +1157,7 @@ export class HttpProvider implements InferenceProvider {
 		const reasoningBudget = stopAt ?? this.reasoningBudget(req);
 		// Streamed logprobs come in pieces; a scored answer is one token anyway.
 		let stream = !req.topLogprobs;
+		let grammarRefused:string | undefined;
 		for (let attempt = 0; attempt < 4; attempt++) {
 			if (req.signal?.aborted) {
 				throw req.signal.reason instanceof Error ? req.signal.reason : new Error('aborted');
@@ -1130,6 +1191,14 @@ export class HttpProvider implements InferenceProvider {
 				if (isContextOverflow(`${msg} ${text}`) && shrinkForOverflow(body) && attempt < 3) {
 					continue;
 				}
+				// A server that cannot read a grammar (a build without token rules, a reasoning tag that is no one token in this
+				// vocabulary) says so: it is asked again without one, and the model is sent none from then on.
+				if (res.status === 400 && /grammar/i.test(msg) && this._grammarField && this._grammarField in body) {
+					delete body[this._grammarField];
+					this._refusesGrammar.add(req.model);
+					grammarRefused = msg;
+					continue;
+				}
 				// Every turn names its effort, so a server or model that takes none says so: it is asked again without one.
 				if (res.status === 400 && /reasoning/i.test(msg) && ('reasoning' in body || 'reasoning_effort' in body)) {
 					delete body.reasoning;
@@ -1142,7 +1211,8 @@ export class HttpProvider implements InferenceProvider {
 				throw lastErr;
 			}
 			try {
-				return await readInferenceResponse(res, url, wire, t0, { reasoningBudget, onDelta: req.onDelta, heard: silence.hear });
+				const got = await readInferenceResponse(res, url, wire, t0, { reasoningBudget, onDelta: req.onDelta, heard: silence.hear });
+				return grammarRefused === undefined ? got : { ...got, grammarRefused };
 			}
 			catch (err) {
 				lastErr = err instanceof Error ? err : new Error(String(err));

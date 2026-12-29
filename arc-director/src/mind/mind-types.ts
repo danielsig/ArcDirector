@@ -49,11 +49,26 @@ export interface Judging {
 	runner:string;
 }
 
-/**
- * How a model writes the Arc it thinks up. `text`: Arc text (`go_to() && wait()`), parsed forgivingly. `json`: Arc
- * JSON, parsed as written. `schema`: Arc JSON the server must follow, enforced by a response schema.
- */
-export type ArcFormat = 'text' | 'json' | 'schema';
+/** How a model writes the Arc it thinks up, and what holds its reply to that form. */
+export enum ArcFormat {
+	/**
+	 * Arc text (`go_to(Well) && wait()`), held to the reply grammar (`replyGrammar`) where its server takes one
+	 * ({@link MindModel.takesGrammar}); a tool is called by a reply that is the call alone (`recall(query="Salt")`).
+	 * Where the server takes no grammar, the mind writes {@link ArcJSON}.
+	 */
+	ArcText = 'arcText',
+	/** Arc JSON (`{"steps":[…]}`), held to the reply schema (`replySchema`); a tool is called by a reply that is the call (`{"tool":"recall","query":"Salt"}`). */
+	ArcJSON = 'arcJSON',
+	/** Arc text that nothing holds, read forgivingly; tools are the server's own calls. */
+	Unconstrained = 'unconstrained',
+}
+
+/** What each {@link ArcFormat} is: whether its Arcs are Arc text, and whether its reply is held, so a tool is called by the reply itself. */
+export const ARC_FORMATS:{ readonly [format in ArcFormat]:{ isText:boolean; isHeld:boolean } } = {
+	[ArcFormat.ArcText]: { isText: true, isHeld: true },
+	[ArcFormat.ArcJSON]: { isText: false, isHeld: true },
+	[ArcFormat.Unconstrained]: { isText: true, isHeld: false },
+};
 
 /** A step of the reply `mind` is still thinking over that failed as it ran: `withFailedStepRepair` says whether it goes back. */
 export interface StepFailure<TEntity = unknown> {

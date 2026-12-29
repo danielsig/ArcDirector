@@ -18,6 +18,7 @@ import { TransferKind, type HostWorld } from './world-types.js';
 import { round } from '../utils/numbers.js';
 import { ArcRunner } from '../character/arc-runner.js';
 import { Feature } from '../director/Feature.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 const SCROLL:ItemBehavior = { effects: { 'use.item': { arc: 'cast(Fireball, at=target)' } } };
 
@@ -97,7 +98,7 @@ async function hall(behaviors:{ readonly [type:string]:ItemBehavior }, inventori
 		return { status: 'ok', verb };
 	};
 	const director = await new ArcDirector<string>()
-		.withMind({ arcFormat: 'text' })
+		.withMind({ arcFormat: ArcFormat.Unconstrained })
 		.withPriorityMindQueue({ mayThink: () => false })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 		.withVerbs((v) => v.addStock().addStockGamemaster()

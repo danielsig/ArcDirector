@@ -752,6 +752,12 @@ describe('lex', () => {
 		assert.deepEqual(kinds('isNear(me, *Well*) && *Gate || Hut*'), ['ident:isNear', 'lp:(', 'ident:me', 'comma:,', 'ident:Well', 'rp:)', 'amp:&&', 'ident:Gate', 'pipe:||', 'ident:Hut', 'eof:']);
 		assert.deepEqual(kinds('a *b * 2*c - hp*-1'), ['ident:a', 'star:*', 'ident:b', 'star:*', 'num:2', 'star:*', 'ident:c', 'minus:-', 'ident:hp', 'star:*', 'minus:-', 'num:1', 'eof:']);
 	});
+
+	it('reads \\n in a quoted string as a new line and \\t as a tab, and any other escape as its character', () => {
+		assert.equal(lex(String.raw`"line one\nline two"`)[0].raw, 'line one\nline two');
+		assert.equal(lex(String.raw`"a\tb"`)[0].raw, 'a\tb');
+		assert.equal(lex(String.raw`"say \"hi\""`)[0].raw, 'say "hi"');
+	});
 });
 
 describe('sentences, templates and the rest of the language', () => {

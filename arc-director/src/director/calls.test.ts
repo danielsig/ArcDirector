@@ -9,6 +9,7 @@ import type { HostWorld } from '../world/world-types.js';
 import { ArcDirector } from './ArcDirector.js';
 import type { Duration } from './director-types.js';
 import './shortcuts.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 function flush():Promise<void> {
 	return new Promise((resolve) => {
@@ -37,7 +38,7 @@ async function stone(durations:{ readonly [verb:string]:Duration<string> }, kitD
 		},
 	};
 	const director = await new ArcDirector<string>()
-		.withMind({ arcFormat: 'text' })
+		.withMind({ arcFormat: ArcFormat.Unconstrained })
 		.withPriorityMindQueue({ mayThink: () => false })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 		.withVerbs((v) => Object.entries(durations).reduce((verbs, [verb, duration]) => verbs.duration(verb, duration), v.addStock()))
@@ -103,7 +104,7 @@ describe('timed', () => {
 	it('takes a game handler\'s time before the handler runs', async () => {
 		const rung:number[] = [];
 		const director = await new ArcDirector<string>()
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.withPriorityMindQueue({ mayThink: () => false })
 			.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock().add('ring', { help: 'rings the bell', handler: () => (rung.push(director.time), { status: 'ok', verb: 'ring' }) }).duration('ring', 3))

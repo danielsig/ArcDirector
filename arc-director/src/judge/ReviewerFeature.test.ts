@@ -10,6 +10,7 @@ import { SceneWorld } from '../scenario/scene-world.js';
 import { sleep } from '../turn.js';
 import type { CriteriaVerdict } from './judge-types.js';
 import type { ReviewerOptions } from './ReviewerFeature.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 /**
  * A meadow whose gamemaster builds a Bench when asked, one more when asked for a lamp, else waits. A verifier approves what it built, and a reviewer
@@ -23,7 +24,7 @@ async function meadow(reviews:string[], options:ReviewerOptions<string> = {}) {
 	let built = false;
 	let askedAgain = false;
 	const director = await new ArcDirector<string>()
-		.withMind({ arcFormat: 'text', rethinkingThreshold: 0, rethinkInterval: 0 })
+		.withMind({ arcFormat: ArcFormat.Unconstrained, rethinkingThreshold: 0, rethinkInterval: 0 })
 		.addFake({ chat: async (req) => {
 			const prompt = req.messages.map((m) => chatContentText(m.content)).join('\n');
 			if (prompt.includes('What are the criteria?')) {

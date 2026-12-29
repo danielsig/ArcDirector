@@ -5,6 +5,7 @@ import { fetchModelCatalog, pickSingleChatModel, PREFERRED_MODELS, type ModelInf
 
 export const LM_STUDIO_URL = 'http://127.0.0.1:1234/v1';
 export const OLLAMA_URL = 'http://127.0.0.1:11434/v1';
+export const LLAMA_CPP_URL = 'http://127.0.0.1:8080/v1';
 
 export function lmStudioConfig(opts:HttpProviderConfig = {}):HttpProviderConfig {
 	return { budgetField: 'thinking_budget_tokens', budgetTurns: 'own', ...opts, baseURL: opts.baseURL ?? LM_STUDIO_URL, timeoutMs: opts.timeoutMs ?? 60_000, enableReasoning: opts.enableReasoning ?? false };
@@ -14,7 +15,12 @@ export function ollamaConfig(opts:HttpProviderConfig = {}):HttpProviderConfig {
 	return { ...opts, baseURL: opts.baseURL ?? OLLAMA_URL, timeoutMs: opts.timeoutMs ?? 60_000, enableReasoning: opts.enableReasoning ?? false };
 }
 
-/** What `addHttp`, `addLMStudio` and `addOllama` take. `enableReasoning` and `load.contextLength` are its models' defaults. */
+/** llama.cpp's server: it ends reasoning at its budget itself, and holds an answer to a grammar. */
+export function llamaCPPConfig(opts:HttpProviderConfig = {}):HttpProviderConfig {
+	return { budgetField: 'thinking_budget_tokens', grammarField: 'grammar', ...opts, baseURL: opts.baseURL ?? LLAMA_CPP_URL };
+}
+
+/** What `addHttp`, `addLMStudio`, `addOllama` and `addLlamaCPP` take. `enableReasoning` and `load.contextLength` are its models' defaults. */
 export type HttpConfig = HttpProviderConfig & ProviderConfig;
 
 /**
@@ -52,6 +58,13 @@ export class Ollama extends Http {
 	}
 }
 
+/** llama.cpp's server, `llama-server` (`addLlamaCPP`): at {@link LLAMA_CPP_URL} unless `baseURL` says. Its minds' Arc text is held to the reply grammar. */
+export class LlamaCPP extends Http {
+	constructor(config:HttpConfig = {}) {
+		super(llamaCPPConfig(config), 'llamacpp');
+	}
+}
+
 declare module '../director/ArcDirector.js' {
 	interface ArcDirector<TEntity> {
 		/** {@link LMStudio}: `addLMStudio({ baseURL, load, models: { main: 'google/gemma-4-e4b' } })`. */
@@ -60,6 +73,9 @@ declare module '../director/ArcDirector.js' {
 		/** {@link Ollama}. */
 		addOllama(config?:HttpConfig):this;
 		getOllama(name?:string):Ollama | undefined;
+		/** {@link LlamaCPP}: `addLlamaCPP({ models: { main: 'gemma-4-12b' } })`. */
+		addLlamaCPP(config?:HttpConfig):this;
+		getLlamaCPP(name?:string):LlamaCPP | undefined;
 		/** {@link Http}. */
 		addHttp(config:HttpConfig):this;
 		getHttp(name?:string):Http | undefined;
@@ -67,4 +83,5 @@ declare module '../director/ArcDirector.js' {
 }
 export const { add: addLMStudio, get: getLMStudio } = providerShortcuts(LMStudio, 'lmstudio');
 export const { add: addOllama, get: getOllama } = providerShortcuts(Ollama, 'ollama');
+export const { add: addLlamaCPP, get: getLlamaCPP } = providerShortcuts(LlamaCPP, 'llamacpp');
 export const { add: addHttp, get: getHttp } = providerShortcuts(Http, 'http');

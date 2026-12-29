@@ -509,7 +509,7 @@ export class ArcDirector<TEntity = unknown> {
 	private async connectInference():Promise<void> {
 		await this.models.start();
 		if (!this.models.live() && this.needsChat()) {
-			throw new Error('ArcDirector: no inference (addLMStudio / addOllama / addWllama / addFake / addProvider)');
+			throw new Error('ArcDirector: no inference (addLMStudio / addOllama / addLlamaCPP / addWllama / addFake / addProvider)');
 		}
 		this._connected = true;
 	}

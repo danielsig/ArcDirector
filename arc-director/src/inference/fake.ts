@@ -16,7 +16,12 @@ export class FakeProvider implements InferenceProvider {
 	constructor(
 		private readonly _chatFn:FakeChatFn,
 		private readonly _embedFn?:FakeEmbedFn,
+		private readonly _takesGrammar = false,
 	) {}
+
+	public takesGrammar():boolean {
+		return this._takesGrammar;
+	}
 
 	public chat(req:ChatRequest):Promise<ChatResponse> {
 		const run = Promise.resolve(this._chatFn(req));
@@ -71,15 +76,16 @@ export function hashEmbed(text:string, dims = 8):number[] {
 }
 
 /**
- * What `addFake` takes: canned replies (default {@link goToNamedInteractable}), vectors, whether its models see, and
- * `pick`, with which it is a System One instead, under its one role, its name.
+ * What `addFake` takes: canned replies (default {@link goToNamedInteractable}), vectors, whether its models see, whether
+ * it holds answers to a grammar (`takesGrammar`), and `pick`, with which it is a System One instead, under its one
+ * role, its name.
  */
-export type FakeConfig = ProviderConfig & { chat?:FakeChatFn; embed?:FakeEmbedFn; pick?:SystemOne['pick']; vision?:boolean };
+export type FakeConfig = ProviderConfig & { chat?:FakeChatFn; embed?:FakeEmbedFn; pick?:SystemOne['pick']; vision?:boolean; takesGrammar?:boolean };
 
 /** Canned replies for tests (`addFake`): each model's id is `fake` unless its spec says. */
 export class Fake extends ModelProvider {
 	constructor(private readonly _config:FakeConfig = {}) {
-		super(_config.name ?? 'fake', new FakeProvider(_config.chat ?? goToNamedInteractable(), _config.embed), _config, _config.pick && { pick: _config.pick });
+		super(_config.name ?? 'fake', new FakeProvider(_config.chat ?? goToNamedInteractable(), _config.embed, _config.takesGrammar), _config, _config.pick && { pick: _config.pick });
 	}
 
 	protected override defaultID():string {

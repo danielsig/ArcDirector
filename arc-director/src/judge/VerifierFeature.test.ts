@@ -12,6 +12,7 @@ import { SceneWorld } from '../scenario/scene-world.js';
 import { sleep } from '../turn.js';
 import type { CriteriaVerdict } from './judge-types.js';
 import type { VerifierOptions } from './VerifierFeature.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 /** Hears every ruling a Verifier makes on its criteria. */
 class CriteriaLog extends Feature<string> {
@@ -49,7 +50,7 @@ async function meadow(checks:string[], options:VerifierOptions<string> = {}, his
 	const log = new CriteriaLog();
 	const director = await new ArcDirector<string>()
 		.withPriorityMindQueue({ processInterval })
-		.withMind({ arcFormat: 'text', rethinkingThreshold: 0, rethinkInterval: 0 })
+		.withMind({ arcFormat: ArcFormat.Unconstrained, rethinkingThreshold: 0, rethinkInterval: 0 })
 		.addFake({ chat: async (req) => {
 			const prompt = req.messages.map((m) => chatContentText(m.content)).join('\n');
 			if (prompt.includes('What are the criteria?')) {

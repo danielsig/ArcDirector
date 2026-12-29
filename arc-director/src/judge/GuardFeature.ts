@@ -16,6 +16,7 @@ import { compact, uniq, uniqBy } from '../utils/collections.js';
 import { JudgeFeature } from './JudgeFeature.js';
 import type { JudgeAsk, JudgeOptions } from './judge-types.js';
 import { GUARDED_VERBS, INVENTED_VERBS, type JudgeVerb } from './judge-verbs.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 /**
  * How a guard answers. What a part does once it runs is not its to judge: the game turns down what cannot work, and a
@@ -204,7 +205,7 @@ export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, Guard
 		const files = programFiles(parts.map((part, i) => ({
 			path: `part${i + 1}.arc`,
 			who: '',
-			lines: indented(reply.mind.shownSteps(part, runner.verbs, 'text')).split('\n'),
+			lines: indented(reply.mind.shownSteps(part, runner.verbs, ArcFormat.ArcText)).split('\n'),
 			marks: new Map(),
 			state: RunState.NotStarted,
 			seconds: 0,

@@ -300,8 +300,9 @@ function topLogprobs(tokens:unknown):{ [key:string]:number } | undefined {
 function toChatMessages(messages:ChatMessage[]):unknown[] {
 	return messages.map((m) => {
 		const row:Json = { role: m.role };
-		if (m.content !== undefined) {
-			row.content = m.content;
+		// An assistant turn with neither words nor tool calls still says it has no words: llama.cpp refuses one without.
+		if (m.content !== undefined || (m.role === 'assistant' && !m.toolCalls?.length)) {
+			row.content = m.content ?? '';
 		}
 		if (m.name) {
 			row.name = m.name;

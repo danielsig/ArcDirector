@@ -18,6 +18,7 @@ import { sleep } from '../turn.js';
 import { Axes } from '../world/axes.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
 import type { ChatRequest } from '../inference/provider.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 const CHARACTERS = ['Mira', 'Rolf', 'Player'];
 
@@ -25,7 +26,7 @@ const CHARACTERS = ['Mira', 'Rolf', 'Player'];
 async function glen(spec:Partial<GamemasterSpec<string>> = {}, opts:{ calls?:RunnerCall<string, Character<string>>[]; reply?:string; asked?:ChatRequest[]; inRange?:()=>boolean } = {}):Promise<ArcDirector<string>> {
 	const director = new ArcDirector<string>();
 	return director
-		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
+		.withMind({ arcFormat: ArcFormat.Unconstrained, rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake({ chat: async (req) => {
 			opts.asked?.push(req);

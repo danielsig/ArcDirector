@@ -1,8 +1,8 @@
-import { BrowserProvider, DEFAULT_MAX_PARALLEL, HttpProvider, type ArcDirector, JevSystemOne, ModelSystemOne, type Sampling, type SystemOne } from 'arc-director';
+import { BrowserProvider, DEFAULT_MAX_PARALLEL, HttpProvider, type ArcDirector, type ArcFormat, JevSystemOne, ModelSystemOne, type Sampling, type SystemOne } from 'arc-director';
 import { benchArcs, benchSystemOne, DECISION_BENCH, type ArcCase, type BenchScore, type CaseRun } from 'arc-director/bench';
 import { isEqual } from 'arc-director/utils';
 import type { HudModelOption } from '../ui/hud-model';
-import { AUTO, prefs, type ArcFormatPref, type Prefs } from '../prefs';
+import { AUTO, prefs, type Prefs } from '../prefs';
 import { addReasoning, addXAIReasoning, XAI } from './adapter';
 import { storedLog } from './ai-log-sink';
 import { HOSTED } from './hosted';
@@ -49,16 +49,13 @@ export function candidateName(id:string):string {
 	return browser ? `${browser.label} · in your browser` : id;
 }
 
-/** The Arc formats an arc bench plays: the text form, or JSON held to a schema. */
-export type BenchArcFormat = Extract<ArcFormatPref, 'text' | 'schema'>;
-
 /**
  * How a bench runs: a quick check (per skill, a few of its cases once, in one wave; not the bench's score), times each case runs,
  * each in another form, the seed the forms are drawn at, the Arc format an arc bench plays, and the think cap its
  * thoughts run under (a System One's picks do not reason, so the decision bench has none to hold), and the temperature
  * every model of an arc bench samples at, over its makers' settings (none for their own; a System One picks greedily).
  */
-export interface BenchRun { quick?:boolean; repeats?:number; seed?:number; arcFormat?:BenchArcFormat; thinkCap?:number; temperature?:number }
+export interface BenchRun { quick?:boolean; repeats?:number; seed?:number; arcFormat?:ArcFormat; thinkCap?:number; temperature?:number }
 
 /** One candidate's bench, filled in as its trials land. */
 export type BenchRow = {

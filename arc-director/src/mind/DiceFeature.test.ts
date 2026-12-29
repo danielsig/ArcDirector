@@ -6,13 +6,14 @@ import { dummyEntity } from '../expr/natives.js';
 import type { ChatRequest } from '../inference/provider.js';
 import { seeded } from '../random.js';
 import { MAX_DICE, MAX_SIDES, parseDice, rollDice } from './DiceFeature.js';
+import { ArcFormat } from './mind-types.js';
 
 type Body = { id:string };
 
 /** Mira, who thinks, and a gamemaster whose first thought rolls `dice`; every request is kept in `asked`. */
 async function table(asked:ChatRequest[], dice = '2d6+1'):Promise<ArcDirector<Body>> {
 	return new ArcDirector<Body>()
-		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
+		.withMind({ arcFormat: ArcFormat.Unconstrained, rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake({ chat: (req) => {
 			asked.push(req);

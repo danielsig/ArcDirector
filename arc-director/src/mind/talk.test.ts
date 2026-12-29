@@ -17,6 +17,7 @@ import { Approach } from '../world/world-types.js';
 import { EchoHandling, secondsToSay, TalkInstructions, type SpeechUtterance } from './talk.js';
 import { sleep } from '../turn.js';
 import { Language, languageLine } from './language.js';
+import { ArcFormat } from './mind-types.js';
 
 /** A character listening through `talk`, whose mind never thinks: what it was told, as its mind reads it. */
 function listener(talk:TalkFeature, id:string):{ readonly events:(MindEvent & { text:string })[] } {
@@ -376,7 +377,7 @@ describe('TalkFeature', () => {
 
 	it('dates a line said from code at the director\'s time, so heard(...) answers for it then', async () => {
 		const director = await new ArcDirector<string>()
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.withWorld({ find: (id) => id })
 			.addFake()
 			.withVerbs((v) => v.addStock())
@@ -437,7 +438,7 @@ describe('TalkFeature muffled speech', () => {
 describe('TalkFeature: a reply\'s first line', () => {
 	it('sends back no reply that opens with a line to no one, though no one is in earshot', async () => {
 		const director = await new ArcDirector<string>()
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake()
 			.withVerbs((v) => v.addStock())
 			.withTalk({ inRange: () => false, others: () => [] })
@@ -445,7 +446,7 @@ describe('TalkFeature: a reply\'s first line', () => {
 			.addCharacter('Mira', { mind: {}, kit: { verbs: ['say', 'wait'] } })
 			.connect();
 		const mira = director.character('Mira')!;
-		assert.equal(director.getTalk()!.replyCheck(mira.mind!, parseArcText('say("All done here.") ; wait(seconds=2)', mira.activeVerbs()), 'text'), undefined);
+		assert.equal(director.getTalk()!.replyCheck(mira.mind!, parseArcText('say("All done here.") ; wait(seconds=2)', mira.activeVerbs()), ArcFormat.Unconstrained), undefined);
 		director.dispose();
 	});
 
@@ -453,7 +454,7 @@ describe('TalkFeature: a reply\'s first line', () => {
 		for (const [answer, reason] of [['Bo is too far to bother', 'Bo is too far to bother'], [Approach.FromHere, 'Bo is not in earshot']] as const) {
 			const asked:string[] = [];
 			const director = await new ArcDirector<string>()
-				.withMind({ arcFormat: 'text' })
+				.withMind({ arcFormat: ArcFormat.Unconstrained })
 				.addFake()
 				.withVerbs((v) => v.addStock())
 				.withTalk({ inRange: () => false, others: () => ['Bo'] })
@@ -465,7 +466,7 @@ describe('TalkFeature: a reply\'s first line', () => {
 				.addCharacter('Bo', { kit: { verbs: ['wait'] } })
 				.connect();
 			const mira = director.character('Mira')!;
-			assert.equal(director.getTalk()!.replyCheck(mira.mind!, parseArcText('say("Come here.", to=Bo)', mira.activeVerbs()), 'text')?.reason, reason);
+			assert.equal(director.getTalk()!.replyCheck(mira.mind!, parseArcText('say("Come here.", to=Bo)', mira.activeVerbs()), ArcFormat.Unconstrained)?.reason, reason);
 			assert.deepEqual(asked, ['say']);
 			director.dispose();
 		}
@@ -615,7 +616,7 @@ describe('TalkFeature echoes', () => {
 				}
 				return { content, toolCalls: [] };
 			} })
-			.withMind({ arcFormat: 'text', repairRetries: 1 })
+			.withMind({ arcFormat: ArcFormat.Unconstrained, repairRetries: 1 })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['say', 'wait'] })
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
@@ -672,7 +673,7 @@ describe('speech pacing', () => {
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withIntervals({ think: Infinity })
 			.addFake({ chat: () => ({ content: 'say(text="Pay the toll first.")\nwave()', toolCalls: [] }) })
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.withVerbs((v) => v.addStock().add('wave', { args: {} }))
 			.withDefaultKit({ verbs: ['say', 'wait', 'wave'] })
 			.onVerb((call) => {

@@ -23,6 +23,14 @@ describe('writtenToolCalls', () => {
 		assert.deepEqual(read('call: recall(query=Captain)').calls, [{ name: 'recall', args: { query: 'Captain' } }]);
 	});
 
+	it('reads a lone first value ahead of named args, a quoted value without its escapes, and code as written', () => {
+		assert.deepEqual(read('recall("Salt", k=3)').calls, [{ name: 'recall', args: { query: 'Salt', k: 3 } }]);
+		assert.deepEqual(read('observe(expr="count(others.filter(\\"Guard\\"))")').calls, [{ name: 'observe', args: { expr: 'count(others.filter("Guard"))' } }]);
+		assert.deepEqual(read('observe(expr="count(others.filter("Guard"))")').calls, [{ name: 'observe', args: { expr: 'count(others.filter("Guard"))' } }]);
+		assert.deepEqual(read('observe(expr=count(others.filter("Guard")))').calls, [{ name: 'observe', args: { expr: 'count(others.filter("Guard"))' } }]);
+		assert.deepEqual(read('observe(isNear(me, Forager, 16))').calls, [{ name: 'observe', args: { expr: 'isNear(me, Forager, 16)' } }]);
+	});
+
 	it('leaves the Arc written beside them', () => {
 		assert.equal(read('call:observe{expr:<|"|>isNear(me, Forager, 16)<|"|>}\ngo_to(Forager)').rest, 'go_to(Forager)');
 		assert.equal(read('observe(hasSightline) && go_to(Forager)').rest, 'go_to(Forager)');

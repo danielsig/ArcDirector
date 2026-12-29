@@ -2,7 +2,9 @@ import { ArcDirector } from '../director/ArcDirector.js';
 import { ABILITIES, FIGHTERS } from '../scenario/combat.js';
 import { idleScenario, playScenario, SCENE_TICK, type Scenario } from '../scenario/play.js';
 import { THEM, type Scene, type SceneWorld } from '../scenario/scene-world.js';
-import type { ArcFormat } from '../mind/mind-types.js';
+import { ArcFormat } from '../mind/mind-types.js';
+import { arcFormatOn } from '../mind/mind.js';
+import { trainedOnArcDirector } from '../inference/models.js';
 import { reasoningTokens } from '../inference/provider.js';
 import { runBench, ThinkCapError, type BenchLevel, type BenchOpts, type BenchOutcome, type BenchRated, type BenchScore, type Timer } from './bench-score.js';
 import { CaseDraw, type Draw } from './Draw.js';
@@ -234,6 +236,9 @@ export interface CaseRun {
 	seed:number;
 }
 
+/** Each Arc format by its word in a bench's link or command line (`format=json`, `--format json`). */
+export const ARC_FORMAT_WORDS:{ readonly [word:string]:ArcFormat } = { text: ArcFormat.ArcText, json: ArcFormat.ArcJSON, unconstrained: ArcFormat.Unconstrained };
+
 /** Repairs a mind gets for a reply that does not read in a full run of {@link benchArcs} (`repairRetries`). */
 export const BENCH_REPAIRS = 2;
 
@@ -253,16 +258,17 @@ export const QUICK_REPAIRS = 1;
  * Cases run `parallel` at a time, by default as many as the model thinks at once when loaded (its `maxParallel`), each in its own
  * director; a thought is then timed while the others run.
  *
- * Whatever `models` set, every mind writes in `arcFormat` (Arc text by default) and repairs a reply that does not read
+ * Whatever `models` set, every mind writes in `arcFormat` ({@link ArcFormat.ArcText} by default) and repairs a reply that does not read
  * {@link BENCH_REPAIRS} times in a full run and {@link QUICK_REPAIRS} times in a quick check; the rest of its mind
  * settings stay the host's. A repair costs a player waiting, so a success is worth half as much for each repair the
- * case's own thoughts needed: 1 with none, 0.5 after one, 0.25 after two. The score records the format and the mean
+ * case's own thoughts needed: 1 with none, 0.5 after one, 0.25 after two. The score records the format its replies
+ * were held in, as the model takes `arcFormat` ({@link arcFormatOn}: Arc JSON where the server takes no grammar), and the mean
  * repairs per case. Under a `thinkCap`, any thought of a case that reasons past it fails the case ({@link playArcCase}).
  */
 export async function benchArcs(
 	models:(director:ArcDirector<string>, played?:CaseRun)=>unknown,
 	cases:ArcCase[],
-	{ onTrial, parallel, repeats, quick, signal, resume, thinkCap, seed = 0, arcFormat = 'text' }:Omit<BenchOpts, 'warmUp'> & { seed?:number; arcFormat?:ArcFormat } = {},
+	{ onTrial, parallel, repeats, quick, signal, resume, thinkCap, seed = 0, arcFormat = ArcFormat.ArcText }:Omit<BenchOpts, 'warmUp'> & { seed?:number; arcFormat?:ArcFormat } = {},
 ):Promise<BenchScore> {
 	const repairRetries = quick ? QUICK_REPAIRS : BENCH_REPAIRS;
 	/** `director` as the host sets it up, writing and repairing as the bench does. */
@@ -292,7 +298,10 @@ export async function benchArcs(
 			const outcome = await playArcCase(c, setUp(c, { me: c.me.id, run: repeat, seed }, repairs), time,new CaseDraw(c.me.id, seed, repeat), thinkCap);
 			return { outcome, score: outcome === 'success' ? 0.5 ** repairs.count : 0, repairs: repairs.count };
 		} }));
-		const sampling = inference.getModel()?.sampling;
+		const model = inference.getModel();
+		const sampling = model?.sampling;
+		// Asked again at the end: a server may turn the grammar down during the run.
+		const held = ():ArcFormat => (model ? arcFormatOn(arcFormat, { jsonOnly: trainedOnArcDirector(model.id), takesGrammar: model.takesGrammar() }) : arcFormat);
 		const score = await runBench(trials, {
 			onTrial,
 			repeats,
@@ -300,12 +309,12 @@ export async function benchArcs(
 			signal,
 			thinkCap,
 			// A run at another seed, sampling or format scores other cases: it starts over.
-			resume: resume?.seed === seed && resume.arcFormat === arcFormat && isEqual(resume.sampling, sampling) ? resume : undefined,
+			resume: resume?.seed === seed && resume.arcFormat === held() && isEqual(resume.sampling, sampling) ? resume : undefined,
 			// Read once the warm-up loaded the model: its slots are known only then.
 			parallel: parallel ?? (() => Math.max(1, inference.getModel()?.slots.maxParallel ?? 0)),
 			warmUp: shared ? () => inference.models.warmUp() : undefined,
 		});
-		return { ...score, seed, arcFormat, ...sampling ? { sampling } : {} };
+		return { ...score, seed, arcFormat: held(), ...sampling ? { sampling } : {} };
 	}
 	finally {
 		inference.dispose();

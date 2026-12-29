@@ -92,6 +92,12 @@ export function jsonToolCall(text:string):WrittenToolCall | undefined {
 	return { name: tool, args };
 }
 
+/** A tool called in Arc text by a reply that is the call alone: `recall(query="Bread")`, one of `firstArgs`' tools. */
+export function textToolCall(text:string, firstArgs:ReadonlyMap<string, string | undefined>):WrittenToolCall | undefined {
+	const { calls, rest } = writtenToolCalls(text, firstArgs);
+	return calls.length === 1 && !rest.trim() ? calls[0] : undefined;
+}
+
 /** Index of the bracket that closes the one at `open`, outside quotes; -1 when it never closes. */
 function closing(s:string, open:number):number {
 	let depth = 0;
@@ -119,17 +125,26 @@ function closing(s:string, open:number):number {
 	return -1;
 }
 
-/** `k=v, k2:v2`, or one lone value for `first`. Quoted values lose their quotes; numbers become numbers. */
+/** What a backslash before each letter stands for in a quoted value; any other letter stands for itself. */
+const ESCAPED:{ readonly [letter:string]:string } = { n: '\n', t: '\t' };
+
+/**
+ * `k=v, k2:v2`, led by one lone value for `first` or not: `recall("Salt", k=3)`. A lone value that is all the call is
+ * taken whole, commas too (`observe(count(a, b))`). Quoted values lose their quotes; numbers become numbers.
+ */
 function argsOf(body:string, braces:boolean, first:string | undefined):{ [key:string]:unknown } {
 	const text = body.trim();
 	if (!text) {
 		return {};
 	}
-	if (!braces && !/^[A-Za-z_]\w*\s*[:=](?!=)/.test(text)) {
-		return first ? { [first]: valueOf(text) } : {};
+	const parts = splitTop(text);
+	const isNamed = (part:string):boolean => /^\s*[A-Za-z_]\w*\s*[:=](?!=)/.test(part);
+	const lone = braces || isNamed(parts[0]) ? undefined : parts.slice(1).every(isNamed) ? parts[0] : text;
+	const args:{ [key:string]:unknown } = lone !== undefined && first ? { [first]: valueOf(lone.trim()) } : {};
+	if (lone === text) {
+		return args;
 	}
-	const args:{ [key:string]:unknown } = {};
-	for (const part of splitTop(text)) {
+	for (const part of lone === undefined ? parts : parts.slice(1)) {
 		const m = /^\s*([A-Za-z_]\w*)\s*[:=](?!=)\s*([\s\S]*)$/.exec(part);
 		if (m) {
 			args[m[1]] = valueOf(m[2].trim());
@@ -138,10 +153,11 @@ function argsOf(body:string, braces:boolean, first:string | undefined):{ [key:st
 	return args;
 }
 
+/** A written value: a quoted one without its quotes and escapes (`"a \"b\""` is `a "b"`), a number as one, any other as written. */
 function valueOf(raw:string):unknown {
 	const quoted = /^(["'])([\s\S]*)\1$/.exec(raw);
 	if (quoted) {
-		return quoted[2];
+		return quoted[2].replace(/\\(.)/g, (escape, letter:string) => ESCAPED[letter] ?? letter);
 	}
 	return /^-?\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw;
 }

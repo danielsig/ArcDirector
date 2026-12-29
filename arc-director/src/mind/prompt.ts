@@ -15,7 +15,7 @@ import { DEFAULT_YOU_SYMBOL } from './map.js';
 import type { Identity, Goal, Watches } from '../character/character-types.js';
 import { extrasWithoutPins, formatWatches, watchCount, watchNames } from '../character/watch.js';
 import { writtenNames } from '../character/NameBook.js';
-import type { ArcFormat } from './mind-types.js';
+import { ARC_FORMATS, ArcFormat } from './mind-types.js';
 import type { JsonSchemaResponseFormat, ToolDef } from '../inference/provider.js';
 import { sortBy } from '../utils/collections.js';
 
@@ -108,7 +108,7 @@ export function stablePrefix(
 		lines.push(seeMapHint(opts.youSymbol));
 	}
 	if (!opts.omitArc) {
-		lines.push(arcInstructions(verbs, opts.arcFormat ?? 'json', opts.tools ?? [], {
+		lines.push(arcInstructions(verbs, opts.arcFormat ?? ArcFormat.ArcJSON, opts.tools ?? [], {
 			hasLookups: offersLookups(opts),
 			verbs: opts.verbInstructions ?? defaultVerbInstructions(verbs),
 			example: opts.arcExample,
@@ -134,13 +134,13 @@ function gameRules({ rules = [] }:StablePrefixOpts):string[] {
  * steps among its other lines.
  */
 function orderLines(verbs:VerbRegistry, opts:StablePrefixOpts):string[] {
-	const format = opts.arcFormat ?? 'json';
+	const format = opts.arcFormat ?? ArcFormat.ArcJSON;
 	const walksAndTalks = verbs.has('go_to') && verbs.has('say');
-	if (opts.omitArc || (format !== 'text' && !walksAndTalks)) {
+	if (opts.omitArc || (!ARC_FORMATS[format].isText && !walksAndTalks)) {
 		return [];
 	}
 	const walk = 'go_to(PlaceA) while say("This way") ; go_to(PlaceB)';
-	if (format !== 'text') {
+	if (!ARC_FORMATS[format].isText) {
 		return ['', `${ORDER} Steps in a step's "while" run during it: a say in a go_to's "while" speaks while walking; what comes after arriving goes after the step:\n${showArc(walk.replace(' ; ', ' && '), verbs, format)}`];
 	}
 	const joins = `${ORDER} && runs the next only if it succeeded, || only if it failed.`;
@@ -182,7 +182,7 @@ function compactArcInstructions(verbs:VerbRegistry, opts:StablePrefixOpts):strin
 	if (opts.omitArc) {
 		return [];
 	}
-	const format = opts.arcFormat ?? 'json';
+	const format = opts.arcFormat ?? ArcFormat.ArcJSON;
 	const tools = (opts.tools ?? []).map((tool) => tool.name);
 	return [joinSentences([
 		opts.verbInstructions ?? '',
@@ -190,7 +190,7 @@ function compactArcInstructions(verbs:VerbRegistry, opts:StablePrefixOpts):strin
 		emitSentence(format, offersLookups(opts)),
 		`Available verbs: ${verbHelp(verbs, tools, { stockHelp: false, explicitThinkAllowedInside: opts.explicitThinkAllowedInside })}.`,
 		tools.length > 0 && `Tools: ${tools.join(', ')}.`,
-		opts.arcExample ? example(format === 'text' ? opts.arcExample : showArc(opts.arcExample, verbs, format)) : '',
+		opts.arcExample ? example(ARC_FORMATS[format].isText ? opts.arcExample : showArc(opts.arcExample, verbs, format)) : '',
 	])];
 }
 
@@ -301,7 +301,7 @@ function arcInstructions(
 	const toolNames = tools.map((tool) => tool.name);
 	const has = (name:string):boolean => verbs.has(name);
 	const chain = has('pick_up') && has('give');
-	const arcText = format === 'text';
+	const arcText = ARC_FORMATS[format].isText;
 	return joinSentences([
 		'Goals are standing wants, not the next verb.',
 		has('set_identity') && 'Do not emit identity or set_identity unless who you are changed for good.',
@@ -329,7 +329,7 @@ function arcInstructions(
 		emitSentence(format, lines.hasLookups),
 		`${NAMES_OVER_NUMBERS} Available verbs: ${verbHelp(verbs, toolNames, { explicitThinkAllowedInside: lines.explicitThinkAllowedInside })}.`,
 		toolsNotVerbs(toolNames, format),
-		lines.example ? example(format === 'text' ? lines.example : showArc(lines.example, verbs, format)) : arcExample(verbs, format, chain),
+		lines.example ? example(ARC_FORMATS[format].isText ? lines.example : showArc(lines.example, verbs, format)) : arcExample(verbs, format, chain),
 	]);
 }
 
@@ -376,8 +376,8 @@ function toolsNotVerbs(toolNames:string[], format:ArcFormat):string {
 	const isMany = toolNames.length > 1;
 	const names = isMany ? `${toolNames.slice(0, -1).join(', ')} and ${toolNames.at(-1)}` : toolNames[0];
 	const subject = `${names} ${isMany ? 'are tools, not verbs' : 'is a tool, not a verb'}`;
-	return format === 'schema'
-		? `${subject}: reply with the tool call, never in the steps.`
+	return ARC_FORMATS[format].isHeld
+		? `${subject}: reply with the tool call, never in the ${stepsWord(format)}.`
 		: `${subject}: call ${isMany ? 'them as tools' : 'it as a tool'}, never in the Arc.`;
 }
 
@@ -396,11 +396,11 @@ function toolInstructions(verbs:VerbRegistry, tools:readonly ToolDef[], format:A
 		return '';
 	}
 	const toolNames = tools.map((tool) => tool.name);
-	// A schema reply has no native tool calls: the reply is the call, `{"tool":"recall","query":"Bread"}`.
-	const schema = format === 'schema';
+	// A held reply has no native tool calls: the reply is the call, `{"tool":"recall","query":"Bread"}` or `recall(query="Bread")`.
+	const held = ARC_FORMATS[format].isHeld;
 	// That they are not verbs is said once, beside the verb list (`toolsNotVerbs`).
-	// Under a schema a model reads no tool definitions, so each is told here.
-	const list = schema ? `Tools you can call now:\n${tools.map((tool) => `- ${toolCall(tool)} — ${tool.description}`).join('\n')}\nCall one by replying ${toolCall(tools.find((tool) => requiredArgs(tool).length > 0) ?? tools[0])}.` : `Tools you can call now: ${toolNames.join(', ')}.`;
+	// A held reply's model reads no tool definitions, so each is told here.
+	const list = held ? `Tools you can call now:\n${tools.map((tool) => `- ${toolCall(tool, format)} — ${tool.description}`).join('\n')}\nCall one by replying ${toolCall(tools.find((tool) => requiredArgs(tool).length > 0) ?? tools[0], format)}.` : `Tools you can call now: ${toolNames.join(', ')}.`;
 	if (!hasLookups) {
 		return list;
 	}
@@ -408,8 +408,8 @@ function toolInstructions(verbs:VerbRegistry, tools:readonly ToolDef[], format:A
 		list,
 		'Never guess a fact a tool can check. When a goal needs something this prompt does not say (who has it, where it is, what is in the way), call one tool, read its result, then call the next tool or act.',
 		'After an error or an empty result, change the query or the tool; never repeat a call.',
-		toolNames.includes('recall') && recallKnows && (schema
-			? `Example: your goal is to get ItemA and you do not know who has it. Reply {"tool":"recall","query":"ItemA"}; it says PersonA has ItemA at PlaceA. Now emit the steps that go there and trade for it.`
+		toolNames.includes('recall') && recallKnows && (held
+			? `Example: your goal is to get ItemA and you do not know who has it. Reply ${toolReplyText('recall', { query: 'ItemA' }, format)}; it says PersonA has ItemA at PlaceA. Now emit the ${format === ArcFormat.ArcJSON ? 'steps that go there and trade' : 'arc that goes there and trades'} for it.`
 			: `Example: your goal is to get ItemA and you do not know who has it. Call recall with "ItemA"; it says PersonA has ItemA at PlaceA. Now emit the arc that goes there and trades for it.`),
 		toolNames.includes('recall') && !recallKnows && lookOnce(verbs),
 	]);
@@ -420,15 +420,35 @@ function requiredArgs({ parameters }:Pick<ToolDef, 'parameters'>):readonly strin
 	return (parameters as { required?:string[] }).required ?? [];
 }
 
-/** The reply that calls `tool` with the args it must have, each its options or left open: `{"tool":"ledger","account":"debts|wages"}`. */
-function toolCall({ name, parameters }:Pick<ToolDef, 'name' | 'parameters'>):string {
+/**
+ * The reply that calls `tool` with the args it must have in `format`, each its options or left open:
+ * `{"tool":"ledger","account":"debts|wages"}`, or `ledger(account="debts|wages")` in Arc text.
+ */
+function toolCall({ name, parameters }:Pick<ToolDef, 'name' | 'parameters'>, format:ArcFormat):string {
 	const { properties = {} } = parameters as { properties?:{ [key:string]:{ enum?:unknown[] } } };
-	return JSON.stringify({ tool: name, ...Object.fromEntries(requiredArgs({ parameters }).map((key) => [key, properties[key]?.enum?.join('|') ?? '…'])) });
+	return toolReplyText(name, Object.fromEntries(requiredArgs({ parameters }).map((key) => [key, properties[key]?.enum?.join('|') ?? '…'])), format);
+}
+
+/** A reply that calls tool `name` with `args` in `format`: `{"tool":"recall","query":"ItemA"}`, or `recall(query="ItemA")` in Arc text. */
+export function toolReplyText(name:string, args:{ readonly [arg:string]:string }, format:ArcFormat):string {
+	return format === ArcFormat.ArcJSON
+		? JSON.stringify({ tool: name, ...args })
+		: `${name}(${Object.entries(args).map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(', ')})`;
+}
+
+/** A held reply that calls tool `name` with whatever it takes: `{"tool":"name", …its arguments}`, or `name(…its arguments)` in Arc text. */
+function toolShape(name:string, format:ArcFormat):string {
+	return format === ArcFormat.ArcJSON ? `{"tool":"${name}", …its arguments}` : `${name}(…its arguments)`;
+}
+
+/** What a held reply's Arc is called where a tool must not go: the steps of Arc JSON, or the Arc. */
+function stepsWord(format:ArcFormat):string {
+	return format === ArcFormat.ArcJSON ? 'steps' : 'Arc';
 }
 
 function emitSentence(format:ArcFormat, tools:boolean):string {
 	const lead = tools ? 'Once you know enough, emit only' : 'Reply with only';
-	const text = format === 'text';
+	const text = ARC_FORMATS[format].isText;
 	const kind = text ? 'the Arc text' : 'the Arc JSON, {"steps":[…]}';
 	const ban = text ? `No JSON, no prose. ${BLOCK_LAYOUT}` : 'Arguments sit beside verb. Close every brace. No prose.';
 	return `${lead} ${kind}. ${ban}`;
@@ -463,7 +483,7 @@ function example(shown:string):string {
 export function showArc(text:string, verbs:VerbRegistry, format:ArcFormat):string {
 	try {
 		const arc = parseArcText(text, verbs);
-		return format === 'text' ? formatArcBlocks(arc, verbs) : arcJSONBlocks(arc, verbs);
+		return ARC_FORMATS[format].isText ? formatArcBlocks(arc, verbs) : arcJSONBlocks(arc, verbs);
 	}
 	catch {
 		return text;
@@ -564,11 +584,11 @@ function chooseSentence(verbs:VerbRegistry, format:ArcFormat, wrap:string, choic
 	// memory, and if it has not closed the string it is in, it writes on in that string to its token limit.
 	// In text each block closes on a line of its own: the wrapper would end the example on a run of three, so the text
 	// shows what goes inside it and says where it goes.
-	const outer = format === 'text' ? '' : wrap;
+	const outer = ARC_FORMATS[format].isText ? '' : wrap;
 	const close = outer ? ', group=Alpha)' : '';
 	const text = looped ? `${outer}loop(${choose}, until=!some(others))${close}` : `${outer}${choose}${close}`;
 	const example = showArc(text, verbs, format);
-	if (format !== 'text') {
+	if (!ARC_FORMATS[format].isText) {
 		// An example that does not parse (a placeholder, or no loop in the kit) is Arc text: not one to show beside JSON.
 		const shown = example === text ? ' ' : `, as in:\n${example}\n`;
 		const keeps = looped ? ', and loop keeps it choosing' : '';
@@ -910,30 +930,27 @@ export function conversationBlock(lines:readonly string[], compact = false, sigh
 const GOALS_EXAMPLE = '{\n\t"goals":[\n\t\t{"text":"...","priority":0}\n\t],\n\t"identity":{\n\t\t"role":"...",\n\t\t"traits":["..."]\n\t}\n}';
 
 /**
- * The strategic ask: revise goals (and, rarely, identity) in the form this mind writes. Text names the verbs that
- * edit them; json and schema reply with the whole list.
+ * The strategic ask: revise goals (and, rarely, identity) in the form this mind writes. Arc text names the verbs that
+ * edit them; Arc JSON replies with the whole list.
  */
 export function reviseGoalsAsk(format:ArcFormat, maxGoals:number):string {
 	const lead = 'Revise goals if what you just learned changes what you must do. '
 		+ 'Harm, theft, and threats outrank standing work — put that first in goals. '
 		+ 'Do not change identity unless who you are has actually changed for good. ';
 	const tail = `Keep at most ${maxGoals} goals. Do not emit movement.`;
-	if (format === 'text') {
+	if (ARC_FORMATS[format].isText) {
 		return `${lead}Leave set_identity out otherwise. Do not rewrite the role to summarize this moment. `
 			+ 'Reply with only Arc text, one verb per line: set_goal(goal, priority?) adds a goal, drop_goal(goal?) drops one (the last if none is named), finish_goal(goal?) ends one that is done, '
-			+ `set_identity(role?, traits?) changes who you are. Name every argument, as in set_goal(goal=what you want, priority=2). Reply with nothing if nothing changes. ${tail}`;
+			+ `set_identity(role?, traits?) changes who you are. Name every argument, as in set_goal(goal="what you want", priority=2). Reply with nothing if nothing changes. ${tail}`;
 	}
 	// Indented, as every nested example a model sees.
-	const reply = format === 'schema'
-		? `Reply with the whole goals list, or "goals":[] to keep yours, and "identity" only if needed:\n${GOALS_EXAMPLE}\n`
-		: `Emit JSON with the whole goals list, and "identity" only if needed:\n${GOALS_EXAMPLE}\n`;
-	return `${lead}Omit identity otherwise. Do not rewrite the role to summarize this moment. ${reply}${tail}`;
+	return `${lead}Omit identity otherwise. Do not rewrite the role to summarize this moment. Reply with the whole goals list, or "goals":[] to keep yours, and "identity" only if needed:\n${GOALS_EXAMPLE}\n${tail}`;
 }
 
 /** Follow-up when this reply is the same text as the last one accepted, twice in a row or more. */
-export function repeatOutputHint(times:number, format:ArcFormat = 'json'):string {
+export function repeatOutputHint(times:number, format:ArcFormat = ArcFormat.ArcJSON):string {
 	const n = times === 2 ? 'twice' : `${times} times`;
-	const emit = format === 'text'
+	const emit = ARC_FORMATS[format].isText
 		? `Emit a different Arc text now — no JSON, no prose. ${NAMES_OVER_NUMBERS}`
 		: `Emit a different Arc JSON now — no prose. ${NAMES_OVER_NUMBERS} Close every brace.`;
 	return `Same output again. You returned this exact output ${n} in a row. Stop. Do not return it again. ${emit}`;
@@ -966,26 +983,26 @@ export function failedPart(reply:string | undefined, at?:string):string {
 }
 
 /** What to do with a reply that could not be read for `reason`; `bodied`, the mind acts in a body of its own too (a commander). */
-export function arcRepairHint(fault:string, format:ArcFormat = 'json', tools:string[] = [], verbs?:VerbRegistry, line = '', bodied = false):string {
+export function arcRepairHint(fault:string, format:ArcFormat = ArcFormat.ArcJSON, tools:string[] = [], verbs?:VerbRegistry, line = '', bodied = false):string {
 	// Names as its mind wrote them, never as kept (`$Joe`).
 	const reason = writtenNames(fault);
 	const asVerb = reason.match(/unknown verb '([^']+)'/);
 	const name = asVerb?.[1];
-	const schema = format === 'schema';
-	const emit = format === 'text'
+	const held = ARC_FORMATS[format].isHeld;
+	const emit = ARC_FORMATS[format].isText
 		? `Emit only one valid Arc text now — no JSON, no prose. ${NAMES_OVER_NUMBERS}`
 		: `Emit only one valid Arc JSON now — no prose. ${NAMES_OVER_NUMBERS} Close every brace.`;
 	if (name && tools.includes(name)) {
-		return schema
-			? `${name} is a tool, not a verb. Reply {"tool":"${name}", …its arguments} to use it. Never put it in the steps. Keep this conversation. ${thenEmit(format)}`
+		return held
+			? `${name} is a tool, not a verb. Reply ${toolShape(name, format)} to use it. Never put it in the ${stepsWord(format)}. Keep this conversation. ${thenEmit(format)}`
 			: `${name} is a tool, not a verb. Call the tool. Never write ${name}(...) in the Arc. Keep this conversation. ${thenEmit(format)}`;
 	}
 	if (name && verbs?.has('command') && !verbs.has(name) && verbs.nested().has(name)) {
-		const through = format === 'text' ? `command(who) { ${name}(…) }` : `a command whose arc contains ${name}`;
+		const through = ARC_FORMATS[format].isText ? `command(who) { ${name}(…) }` : `a command whose arc contains ${name}`;
 		return `${bodied ? `${name} is your units' verb, not yours: ${through}` : `You have no body of your own: ${name} is for your units, run through ${through}`}. Keep this conversation. ${emit}`;
 	}
 	const toolNote = (tools.length > 0
-		? ` Tools (${tools.join(', ')}) are not verbs — ${schema ? 'reply with the tool call' : 'call them'}, then emit the ${schema ? 'steps' : 'arc'}.`
+		? ` Tools (${tools.join(', ')}) are not verbs — ${held ? 'reply with the tool call' : 'call them'}, then emit the ${format === ArcFormat.ArcJSON ? 'steps' : 'arc'}.`
 		: '') + (name && verbs && !verbs.has(name) ? ` You can use only: ${verbs.list().map((spec) => spec.name).join(', ')}.` : '');
 	if (reason === 'expected verb' || reason === 'model returned no arc') {
 		const ban = [verbs?.has('go_to') ? 'go_to' : '', verbs?.has('follow') ? 'follow' : ''].filter(Boolean);
@@ -1001,7 +1018,7 @@ export function arcRepairHint(fault:string, format:ArcFormat = 'json', tools:str
  * has no bad step to copy, and this says in words what became of the others. `running`: those it shows began as they
  * were written (a streamed reply), and it is told so.
  */
-export function partRepairHint(failed:readonly { label:string; reason:string; line?:string }[], verbs:VerbRegistry, format:ArcFormat = 'json', running = false):string {
+export function partRepairHint(failed:readonly { label:string; reason:string; line?:string }[], verbs:VerbRegistry, format:ArcFormat = ArcFormat.ArcJSON, running = false):string {
 	const rows = failed.map((step) => `- ${step.label}: ${step.reason}${step.line ?? ''}`).join('\n');
 	return `Those steps ${running ? 'already run' : 'stand'}. You also wrote these, and they failed:\n${rows}\nReply with only what replaces them, not the steps that ${running ? 'run' : 'stand'}, or ${showArc('wait()', verbs, format)} to leave them out. ${thenEmit(format)}`;
 }
@@ -1022,7 +1039,7 @@ export function followUpHead(lastResult:string | undefined, ok:boolean):string {
  * The turn that goes on with a thought's conversation once the program it wrote ended: how it ended (`lastResult`, its
  * prompt's line on it, or none when it ran to its end) and the parts of its prompt that changed since, whole.
  */
-export function followUpTurn(lastResult:string | undefined, ok:boolean, changed:readonly string[], format:ArcFormat = 'json'):string {
+export function followUpTurn(lastResult:string | undefined, ok:boolean, changed:readonly string[], format:ArcFormat = ArcFormat.ArcJSON):string {
 	const head = followUpHead(lastResult, ok);
 	const body = changed.length > 0 ? `What changed since your reply:\n\n${changed.join('\n\n')}` : 'Nothing else changed since your reply.';
 	return `${head}\n\n${body}\n\nReply with what you do now. ${thenEmit(format)}`;
@@ -1032,7 +1049,7 @@ export function followUpTurn(lastResult:string | undefined, ok:boolean, changed:
  * After a step of a reply under way failed in the world: the model's turn before this shows its reply up to that step,
  * and this says why it failed. `ranBefore`: steps before it ran. `isChainTakenBack`: those joined to it with `&&` were taken back with it.
  */
-export function failedStepHint(verb:string, reason:string, ranBefore:boolean, format:ArcFormat = 'json', isChainTakenBack = false):string {
+export function failedStepHint(verb:string, reason:string, ranBefore:boolean, format:ArcFormat = ArcFormat.ArcJSON, isChainTakenBack = false):string {
 	return `This step failed as soon as it ran, so your reply was stopped there:\n- ${verb}: ${reason}\n${isChainTakenBack ? 'The steps joined to it with && stand no more: write again those you still want. ' : ranBefore ? 'The steps before it ran. ' : ''}Reply with what you do now instead, not the steps that ran. ${thenEmit(format)}`;
 }
 
@@ -1113,8 +1130,8 @@ export function lookupFactsLine(facts:readonly string[]):string {
 }
 
 /** After tools the model wrote as text where the Arc goes: they ran anyway; here is what they said. `last`: no lookups are left. */
-export function writtenToolsHint(results:string[], format:ArcFormat = 'json', last = false):string {
-	const how = format === 'schema' ? 'Call a tool by replying {"tool":"name", …its arguments}, never in the steps.' : 'Call tools as tools, never in the Arc.';
+export function writtenToolsHint(results:string[], format:ArcFormat = ArcFormat.ArcJSON, last = false):string {
+	const how = ARC_FORMATS[format].isHeld ? `Call a tool by replying ${toolShape('name', format)}, never in the ${stepsWord(format)}.` : 'Call tools as tools, never in the Arc.';
 	return `Those were tools written as text; they ran anyway:\n${results.join('\n')}\n${last ? NO_LOOKUPS_LEFT : `${how} ${thenEmit(format)}`}`;
 }
 
@@ -1139,7 +1156,7 @@ export function toolResultHint(name:string, result:string, last:boolean, compact
 }
 
 /** Follow-up after a say arc whose audience is out of range. Speech did not happen. */
-export function sayRangeHint(reason:string, nearby:string[], format:ArcFormat = 'json'):string {
+export function sayRangeHint(reason:string, nearby:string[], format:ArcFormat = ArcFormat.ArcJSON):string {
 	const range = nearby.length > 0
 		? `In talking range: ${nearby.join(', ')}.`
 		: 'No one is in talking range.';
@@ -1148,12 +1165,12 @@ export function sayRangeHint(reason:string, nearby:string[], format:ArcFormat = 
 }
 
 /** Follow-up after an arc with a `say` everyone it is meant for already heard clearly. */
-export function echoHint(reason:string, format:ArcFormat = 'json'):string {
+export function echoHint(reason:string, format:ArcFormat = ArcFormat.ArcJSON):string {
 	return `${reason}. That say did not happen. Act on what was said, or say something new. Keep this conversation. ${thenEmit(format)}`;
 }
 
 /** Follow-up after an arc that opens with a move that already found no way, while there still is none. */
-export function blockedAgainHint(reason:string, format:ArcFormat = 'json'):string {
+export function blockedAgainHint(reason:string, format:ArcFormat = ArcFormat.ArcJSON):string {
 	return `${reason}. That already failed and still would, so it did not run. `
 		+ `Deal with what is in the way first, or do something else. Keep this conversation. ${thenEmit(format)}`;
 }
@@ -1178,7 +1195,7 @@ export function thinkOnHint(format:ArcFormat):string {
 }
 
 function thenEmit(format:ArcFormat):string {
-	return format === 'text'
+	return ARC_FORMATS[format].isText
 		? `Then emit only one valid Arc text — no JSON, no prose. ${NAMES_OVER_NUMBERS}`
 		: `Then emit only one valid Arc JSON — no prose. ${NAMES_OVER_NUMBERS} Close every brace.`;
 }

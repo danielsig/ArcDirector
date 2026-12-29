@@ -11,6 +11,7 @@ import { OPEN_WORLD } from '../testing/open-world.js';
 import type { Making, Recipe } from './RecipesFeature.js';
 import type { HostWorld, Vec } from './world-types.js';
 import { range } from '../utils/collections.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 /** What each holder carries, by item and count. */
 type Bags = { [holder:string]:{ [item:string]:number } };
@@ -59,7 +60,7 @@ async function smithy(recipes:{ readonly [item:string]:Recipe }, bags:Bags, { ru
 		},
 	};
 	const director = await new ArcDirector<string>()
-		.withMind({ arcFormat: 'text' })
+		.withMind({ arcFormat: ArcFormat.Unconstrained })
 		.withPriorityMindQueue({ mayThink: () => false })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 		.withVerbs((v) => v.addStock().addStockGamemaster())

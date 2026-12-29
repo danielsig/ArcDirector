@@ -64,6 +64,9 @@ const WORDS:{ [word:string]:TokKind } = {
 };
 
 /** Tokens a value ends with: after one `/` divides, and anywhere else it opens a regex literal, as in JavaScript. */
+/** What an escape in a quoted string stands for, where it is not the character itself: `\n` a new line, `\t` a tab. */
+const ESCAPES:{ readonly [letter:string]:string } = { n: '\n', t: '\t' };
+
 const VALUE_ENDS = new Set<TokKind>(['num', 'str', 'ident', 'true', 'false', 'null', 'undefined', 'rp', 'rb']);
 
 /** A character a value may start with: after a name, a `*` before one multiplies. */
@@ -156,7 +159,8 @@ export function lexAt(src:string, i:number, after?:TokKind):Tok {
 				continue;
 			}
 			const escaped = src[i] === '\\' && i + 1 < src.length;
-			s += src[escaped ? i + 1 : i];
+			const next = src[escaped ? i + 1 : i];
+			s += escaped ? ESCAPES[next] ?? next : next;
 			i += escaped ? 2 : 1;
 		}
 		return tok('str', s, Math.min(i + 1, src.length));

@@ -27,7 +27,7 @@ export {
 	ReasoningOff, type ReasoningOption, REASONING_OPTIONS,
 } from './inference/models.js';
 export {
-	lmStudioConfig, ollamaConfig, LM_STUDIO_URL, OLLAMA_URL, Http, LMStudio, Ollama, type HttpConfig,
+	lmStudioConfig, ollamaConfig, llamaCPPConfig, LM_STUDIO_URL, OLLAMA_URL, LLAMA_CPP_URL, Http, LMStudio, Ollama, LlamaCPP, type HttpConfig,
 } from './inference/presets.js';
 
 export type { Arc, CountMap, Step, StepArg } from './arc/arc-types.js';
@@ -37,6 +37,7 @@ export { Channel } from './arc/Channel.js';
 export { VerbRegistry, STOCK_VERBS, STOCK_MOVE_VERBS, STOCK_ITEM_VERBS, STOCK_TRADE_VERBS, STOCK_HOLDER_VERBS, STOCK_MIND_VERBS, STOCK_ARC_VERBS, CHOOSE_VERB, GROUP_VERB, PASS_VERB, STOCK_VERB_DEFS, MIND_ONLY_VERBS, type StockVerb, type VerbArgMap, type VerbDef } from './arc/stock-verbs.js';
 export type { ArgCheck, ArgConstraint, ArgPath } from './arc/constraints.js';
 export { replySchema, verbHelp } from './arc/schema.js';
+export { replyGrammar } from './arc/reply-grammar.js';
 export { DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, MAX_ARC_DEPTH, validateArc } from './arc/validate.js';
 export { parseArcText } from './arc/arc-parse.js';
 export { formatArc, formatArcBlocks, formatStep } from './arc/arc-format.js';

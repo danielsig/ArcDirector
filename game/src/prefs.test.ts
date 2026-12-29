@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it, beforeEach } from 'node:test';
+import { ArcFormat } from 'arc-director';
 import {
 	coercePrefsPatch,
 	MUSIC_SLIDER,
@@ -83,17 +84,17 @@ describe('setPrefs', () => {
 		assert.equal('bogus' in stored(), false);
 	});
 
-	it('defaults System One to local and the Arc format to schema, and keeps only known kinds and formats', () => {
+	it('defaults System One to local and the Arc format to Arc text, and keeps only known kinds and formats', () => {
 		assert.equal(prefs().systemOne, 'local');
-		assert.equal(prefs().arcFormat, 'schema');
-		setPrefs({ systemOne: 'jev', arcFormat: 'json' });
+		assert.equal(prefs().arcFormat, ArcFormat.ArcText);
+		setPrefs({ systemOne: 'jev', arcFormat: ArcFormat.ArcJSON });
 		assert.equal(stored().systemOne, 'jev');
-		assert.equal(stored().arcFormat, 'json');
-		const next = setPrefs(coercePrefsPatch({ systemOne: 'gpt', arcFormat: 'yaml' }));
+		assert.equal(stored().arcFormat, ArcFormat.ArcJSON);
+		const next = setPrefs(coercePrefsPatch({ systemOne: 'gpt', arcFormat: 'schema' }));
 		assert.equal(next.systemOne, 'jev');
-		assert.equal(next.arcFormat, 'json');
-		assert.equal(setPrefs(coercePrefsPatch({ systemOne: 'local', arcFormat: 'text' })).systemOne, 'local');
-		assert.equal(prefs().arcFormat, 'text');
+		assert.equal(next.arcFormat, ArcFormat.ArcJSON);
+		assert.equal(setPrefs(coercePrefsPatch({ systemOne: 'local', arcFormat: ArcFormat.Unconstrained })).systemOne, 'local');
+		assert.equal(prefs().arcFormat, ArcFormat.Unconstrained);
 	});
 
 	it('steps each load setting from its first step to its last, or the most it may be', () => {

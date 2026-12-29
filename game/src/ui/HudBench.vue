@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { uniq } from 'arc-director/utils';
-import { ARC_BENCH, ARC_BENCH_VERSION, DECISION_BENCH, DECISION_BENCH_VERSION, GAMEMASTER_BENCH, GAMEMASTER_BENCH_VERSION, type BenchScore, type SkillScore } from 'arc-director/bench';
+import { ArcFormat } from 'arc-director';
+import { ARC_BENCH, ARC_BENCH_VERSION, ARC_FORMAT_WORDS, DECISION_BENCH, DECISION_BENCH_VERSION, GAMEMASTER_BENCH, GAMEMASTER_BENCH_VERSION, type BenchScore, type SkillScore } from 'arc-director/bench';
 import { modelLabel, type HudModel } from './hud-model';
 import HudDialog from './HudDialog.vue';
 import HudSwitch from './HudSwitch.vue';
-import { benchArcWriting, benchDecisions, candidateName, canResumeBench, dropStoppedBench, JEV_CANDIDATE, skipBenchModel, stopBench, xaiCandidates, type BenchArcFormat, type BenchKind, type BenchRow, type BenchRun } from '../director/bench';
+import { benchArcWriting, benchDecisions, candidateName, canResumeBench, dropStoppedBench, JEV_CANDIDATE, skipBenchModel, stopBench, xaiCandidates, type BenchKind, type BenchRow, type BenchRun } from '../director/bench';
 import { HOSTED } from '../director/hosted';
 import { clearURLBench, parseURLBool, setupHref, writeURLBench } from '../engine/url-view';
 import { BROWSER_MODELS, SKALDIC_LAYA, inferenceSetup, listLMStudioModels, lmStudio, type BrowserModel } from '../director/inference';
@@ -81,12 +82,9 @@ onMounted(async () => {
 });
 
 const live = usePrefs();
-/** The Arc format an arc bench plays, whatever the menu's. */
-const ARC_FORMATS:readonly { format:BenchArcFormat; label:string; word:string }[] = [
-	{ format: 'text', label: 'Text', word: 'text' },
-	{ format: 'schema', label: 'JSON schema', word: 'json' },
-];
-const arcFormat = ref<BenchArcFormat>(ARC_FORMATS.find((f) => f.word === link.get('format'))?.format ?? 'text');
+/** The Arc format an arc bench plays, whatever the menu's: its word in a link, and its name. */
+const ARC_FORMATS:readonly { format:ArcFormat; label:string; word:string }[] = Object.entries(ARC_FORMAT_WORDS).map(([word, format]) => ({ format, word, label: Object.entries(ArcFormat).find(([, value]) => value === format)?.[0] ?? word }));
+const arcFormat = ref<ArcFormat>(ARC_FORMATS.find((f) => f.word === link.get('format'))?.format ?? ArcFormat.ArcText);
 const THINK_CAPS:readonly { cap:number | undefined; label:string; word:string }[] = [
 	{ cap: 500, label: '500', word: '500' },
 	{ cap: 1000, label: '1000', word: '1000' },

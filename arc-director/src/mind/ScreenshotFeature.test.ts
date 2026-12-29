@@ -10,6 +10,7 @@ import { wayToward } from '../world/formation.js';
 import { poseOf } from '../world/lookup.js';
 import type { ScreenshotView } from './ScreenshotFeature.js';
 import { ShownAnswer } from './ShownAnswer.js';
+import { ArcFormat } from './mind-types.js';
 
 /** A meadow with a Well, on a model that sees, whose gamemaster builds a Bench by it each time it is asked; every view shot is kept, with an arg of the host's own, `indoors`. */
 async function meadow() {
@@ -18,7 +19,7 @@ async function meadow() {
 	const shot:ScreenshotView[] = [];
 	const requests:ChatRequest[] = [];
 	const director = await new ArcDirector<string>()
-		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
+		.withMind({ arcFormat: ArcFormat.Unconstrained, rethinkingThreshold: 0 })
 		.addFake({ chat: (req) => {
 			requests.push(req as ChatRequest);
 			return { content: req.thread === 'Gamemaster' ? 'spawn(Bench, from=Well, distance=3)' : 'say("Hi")', toolCalls: [] };

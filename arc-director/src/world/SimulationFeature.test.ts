@@ -6,6 +6,7 @@ import { dummyEntity } from '../expr/natives.js';
 import { chatContentText } from '../inference/provider.js';
 import '../director/shortcuts.js';
 import type { SimStage, WorldSim } from './SimulationFeature.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 interface Body {
 	id:string;
@@ -44,7 +45,7 @@ describe('SimulationFeature', () => {
 		const forged:number[] = [];
 		const staged = { count: 0 };
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake({ chat: () => ({ content: 'forge(power=99) ; forge(power=10)', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock()
 				.add('forge', { channels: Channel.None, args: { power: 'number' }, makes: (call):Sword => ({ power: Number(call.args.power) }), handler: (call) => {
@@ -69,7 +70,7 @@ describe('SimulationFeature', () => {
 	it('plays a trial asked again as before only once, its measures standing', async () => {
 		const staged = { count: 0 };
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake({ chat: () => ({ content: 'forge(power=10) ; forge(power=10) ; forge(power=20)', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock()
 				.add('forge', { channels: Channel.None, args: { power: 'number' }, makes: (call):Sword => ({ power: Number(call.args.power) }), handler: () => ({ status: 'ok', verb: 'forge' }) }))
@@ -84,7 +85,7 @@ describe('SimulationFeature', () => {
 	it('plays a part of a judge\'s case as its tool, and answers how its trials went', async () => {
 		const judged:string[] = [];
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake({ chat: (req) => {
 				const prompt = req.messages.map((m) => chatContentText(m.content)).join('\n');
 				if (prompt.startsWith('You check a plan')) {

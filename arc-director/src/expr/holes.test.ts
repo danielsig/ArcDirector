@@ -54,5 +54,15 @@ describe('holes in quoted text', () => {
 		assert.equal(spoken[0]?.text, 'Greetings Bram, I see 2 wolves');
 		const broken = await ann.perform(parseArcText('say("I see {count(nowhere.filter(}")', director.verbs)[0]);
 		assert.equal(broken.status, 'failed');
+		assert.equal((await ann.perform(parseArcText('say("Hi " + Bram + ", " + count(others.filter("Wolf")) + " wolves")', director.verbs)[0])).status, 'ok');
+		assert.equal(spoken[1]?.text, 'Hi Bram, 2 wolves');
+		assert.equal((await ann.obey(parseArcText('let n = 3 ; say("I have " + n + " pelts")', director.verbs))).status, 'ok');
+		assert.equal(spoken[2]?.text, 'I have 3 pelts');
+	});
+
+	it('reads values joined on to a quoted line with + as its holes', () => {
+		assert.equal(parseArcText('say("I have " + n + " pelts")', verbs())[0].args.text, 'I have {n} pelts');
+		assert.equal(parseArcText('say("" + mood)', verbs())[0].args.text, '{mood}');
+		assert.equal(formatArc(parseArcText('say("Hi " + Bram.name)', verbs()), verbs()), 'say("Hi {Bram.name}")');
 	});
 });

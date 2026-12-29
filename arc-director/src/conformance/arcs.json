@@ -61,7 +61,7 @@
 					"args": {}
 				}
 			],
-			"back": "go_to(A) && wait() ; say(Hi) || go_to(B) ; wait()",
+			"back": "go_to(A) && wait() ; say(\"Hi\") || go_to(B) ; wait()",
 			"json": "{\"steps\":[{\"verb\":\"go_to\",\"target\":\"A\"},{\"verb\":\"wait\",\"then\":\"always\"},{\"verb\":\"say\",\"text\":\"Hi\",\"then\":\"if_failed\"},{\"verb\":\"go_to\",\"target\":\"B\",\"then\":\"always\"},{\"verb\":\"wait\"}]}"
 		},
 		{
@@ -226,7 +226,7 @@
 					}
 				}
 			],
-			"back": "(go_to(Keep) && wait(1)) || say(fail.reason)",
+			"back": "(go_to(Keep) && wait(1)) || say(\"fail.reason\")",
 			"json": "{\"steps\":[{\"verb\":\"group\",\"arc\":[{\"verb\":\"go_to\",\"target\":\"Keep\"},{\"verb\":\"wait\",\"seconds\":1}],\"then\":\"if_failed\"},{\"verb\":\"say\",\"text\":\"fail.reason\"}]}"
 		},
 		{
@@ -256,7 +256,7 @@
 					}
 				}
 			],
-			"back": "say(text=Hi, to=BridgeKeeper)",
+			"back": "say(text=\"Hi\", to=BridgeKeeper)",
 			"json": "{\"steps\":[{\"verb\":\"say\",\"text\":\"Hi\",\"to\":\"BridgeKeeper\"}]}"
 		},
 		{
@@ -270,7 +270,7 @@
 					}
 				}
 			],
-			"back": "say(text=Hi, to=BridgeKeeper)",
+			"back": "say(text=\"Hi\", to=BridgeKeeper)",
 			"json": "{\"steps\":[{\"verb\":\"say\",\"text\":\"Hi\",\"to\":\"BridgeKeeper\"}]}"
 		},
 		{
@@ -308,7 +308,7 @@
 		},
 		{
 			"text": "go_to(Keep) to BridgeKeeper",
-			"error": "to is outside the parentheses. Put every argument inside its verb's parentheses, as in say(text=Hi, to=Name)"
+			"error": "to is outside the parentheses. Put every argument inside its verb's parentheses, as in say(text=\"Hi\", to=Name)"
 		},
 		{
 			"text": "say(to=Player, as=sigh) Cy owes you the gold, for those boots.\nwait(2)",
@@ -355,15 +355,15 @@
 		},
 		{
 			"text": "say(to=Bram) Come and go_to(Gate)",
-			"error": "Come is outside the parentheses. Put every argument inside its verb's parentheses, as in say(text=Hi, to=Name)"
+			"error": "Come is outside the parentheses. Put every argument inside its verb's parentheses, as in say(text=\"Hi\", to=Name)"
 		},
 		{
 			"text": "say(to=Bram, text=Hi) Come along",
-			"error": "Come is outside the parentheses. Put every argument inside its verb's parentheses, as in say(text=Hi, to=Name)"
+			"error": "Come is outside the parentheses. Put every argument inside its verb's parentheses, as in say(text=\"Hi\", to=Name)"
 		},
 		{
 			"text": "go_to(Keep) at once",
-			"error": "at is outside the parentheses. Put every argument inside its verb's parentheses, as in say(text=Hi, to=Name)"
+			"error": "at is outside the parentheses. Put every argument inside its verb's parentheses, as in say(text=\"Hi\", to=Name)"
 		},
 		{
 			"text": "go_to BridgeKeeper",
@@ -395,7 +395,7 @@
 					}
 				}
 			],
-			"back": "go_to(BridgeKeeper) && say(text=Hi, to=BridgeKeeper)",
+			"back": "go_to(BridgeKeeper) && say(text=\"Hi\", to=BridgeKeeper)",
 			"json": "{\"steps\":[{\"verb\":\"go_to\",\"target\":\"BridgeKeeper\"},{\"verb\":\"say\",\"text\":\"Hi\",\"to\":\"BridgeKeeper\"}]}"
 		},
 		{
@@ -580,7 +580,7 @@
 					"args": {}
 				}
 			],
-			"back": "follow(Bo) || say(a) ; wait()",
+			"back": "follow(Bo) || say(\"a\") ; wait()",
 			"json": "{\"steps\":[{\"verb\":\"follow\",\"target\":\"Bo\",\"then\":\"if_failed\"},{\"verb\":\"say\",\"text\":\"a\",\"then\":\"always\"},{\"verb\":\"wait\"}]}"
 		},
 		{
@@ -608,7 +608,7 @@
 					}
 				}
 			],
-			"back": "follow(Bo) ; say(a)",
+			"back": "follow(Bo) ; say(\"a\")",
 			"json": "{\"steps\":[{\"verb\":\"follow\",\"target\":\"Bo\",\"then\":\"always\"},{\"verb\":\"say\",\"text\":\"a\"}]}"
 		},
 		{
@@ -1071,7 +1071,7 @@
 					}
 				}
 			],
-			"back": "choose(\"greet them\") { hi: { wait() ; say(hi) } ; no: wait() }",
+			"back": "choose(\"greet them\") { hi: { wait() ; say(\"hi\") } ; no: wait() }",
 			"json": "{\"steps\":[{\"verb\":\"choose\",\"goal\":\"greet them\",\"choices\":[{\"name\":\"hi\",\"arc\":[{\"verb\":\"wait\",\"then\":\"always\"},{\"verb\":\"say\",\"text\":\"hi\"}]},{\"name\":\"no\",\"arc\":[{\"verb\":\"wait\"}]}]}]}"
 		},
 		{
@@ -1310,7 +1310,7 @@
 					"args": {}
 				}
 			],
-			"back": "isHurt(me) && say(Ouch) ; !some(others) || wait()",
+			"back": "isHurt(me) && say(\"Ouch\") ; !some(others) || wait()",
 			"json": "{\"steps\":[{\"verb\":\"test\",\"watch\":\"isHurt(me)\"},{\"verb\":\"say\",\"text\":\"Ouch\",\"then\":\"always\"},{\"verb\":\"test\",\"watch\":\"!some(others)\",\"then\":\"if_failed\"},{\"verb\":\"wait\"}]}"
 		},
 		{
@@ -1335,7 +1335,7 @@
 					}
 				}
 			],
-			"back": "when(!isHurt(Mira)) { say(Better.) }",
+			"back": "when(!isHurt(Mira)) { say(\"Better.\") }",
 			"json": "{\"steps\":[{\"verb\":\"when\",\"watch\":\"!isHurt(Mira)\",\"arc\":[{\"verb\":\"say\",\"text\":\"Better.\"}]}]}"
 		},
 		{
@@ -1372,7 +1372,7 @@
 					}
 				}
 			],
-			"back": "choose(\"stay alive\") { fight: go_to(Wolf) ; flee: { flee(Wolf) ; say(text=Run!, to=Mira) } }",
+			"back": "choose(\"stay alive\") { fight: go_to(Wolf) ; flee: { flee(Wolf) ; say(text=\"Run!\", to=Mira) } }",
 			"json": "{\"steps\":[{\"verb\":\"choose\",\"goal\":\"stay alive\",\"choices\":[{\"name\":\"fight\",\"arc\":[{\"verb\":\"go_to\",\"target\":\"Wolf\"}]},{\"name\":\"flee\",\"arc\":[{\"verb\":\"flee\",\"from\":\"Wolf\",\"then\":\"always\"},{\"verb\":\"say\",\"text\":\"Run!\",\"to\":\"Mira\"}]}]}]}"
 		},
 		{
@@ -1390,7 +1390,7 @@
 					}
 				}
 			],
-			"back": "say(text=Hi, to=Mira)",
+			"back": "say(text=\"Hi\", to=Mira)",
 			"json": "{\"steps\":[{\"verb\":\"say\",\"text\":\"Hi\",\"to\":\"Mira\"}]}"
 		},
 		{
@@ -1404,7 +1404,7 @@
 					}
 				}
 			],
-			"back": "say(text=Hi, to=Mira)",
+			"back": "say(text=\"Hi\", to=Mira)",
 			"json": "{\"steps\":[{\"verb\":\"say\",\"text\":\"Hi\",\"to\":\"Mira\"}]}"
 		},
 		{
@@ -1673,7 +1673,7 @@
 					}
 				}
 			],
-			"back": "loop(until=!some(others)) { choose(\"why\") { wander() ; wait() } } ; say(Done)",
+			"back": "loop(until=!some(others)) { choose(\"why\") { wander() ; wait() } } ; say(\"Done\")",
 			"json": "{\"steps\":[{\"verb\":\"loop\",\"arc\":[{\"verb\":\"choose\",\"goal\":\"why\",\"choices\":[{\"name\":\"wander\",\"arc\":[{\"verb\":\"wander\"}]},{\"name\":\"wait\",\"arc\":[{\"verb\":\"wait\"}]}]}],\"until\":\"!some(others)\",\"then\":\"always\"},{\"verb\":\"say\",\"text\":\"Done\"}]}"
 		},
 		{
@@ -1743,7 +1743,7 @@
 					}
 				}
 			],
-			"back": "(go_to(A) ; wait()) && say(Hi)",
+			"back": "(go_to(A) ; wait()) && say(\"Hi\")",
 			"json": "{\"steps\":[{\"verb\":\"group\",\"arc\":[{\"verb\":\"go_to\",\"target\":\"A\",\"then\":\"always\"},{\"verb\":\"wait\"}]},{\"verb\":\"say\",\"text\":\"Hi\"}]}"
 		},
 		{
@@ -1946,7 +1946,7 @@
 					}
 				}
 			],
-			"back": "follow(target=Bram, until=isHurt(me)) while { say(Come) ; say(Hurry) } ; remember(x)",
+			"back": "follow(target=Bram, until=isHurt(me)) while { say(\"Come\") ; say(\"Hurry\") } ; remember(\"x\")",
 			"json": "{\"steps\":[{\"verb\":\"follow\",\"target\":\"Bram\",\"until\":\"isHurt(me)\",\"while\":[{\"verb\":\"say\",\"text\":\"Come\",\"then\":\"always\"},{\"verb\":\"say\",\"text\":\"Hurry\"}],\"then\":\"always\"},{\"verb\":\"remember\",\"content\":\"x\"}]}"
 		},
 		{
@@ -1975,7 +1975,7 @@
 					}
 				}
 			],
-			"back": "go_to(Well) while say(a) while remember(x)",
+			"back": "go_to(Well) while say(\"a\") while remember(\"x\")",
 			"json": "{\"steps\":[{\"verb\":\"go_to\",\"target\":\"Well\",\"while\":[{\"verb\":\"say\",\"text\":\"a\",\"while\":[{\"verb\":\"remember\",\"content\":\"x\"}]}]}]}"
 		},
 		{

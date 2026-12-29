@@ -9,7 +9,7 @@ import { internalsOf } from '../internals.js';
 import { extractJson, isRecord, type JsonValue } from '../json.js';
 import { idsOf } from '../mind/ids.js';
 import type { Mind } from '../mind/mind.js';
-import type { ArcFormat, Judging, ThoughtEvent } from '../mind/mind-types.js';
+import { ArcFormat, type Judging, type ThoughtEvent } from '../mind/mind-types.js';
 import { reasoningCutHint, toolAnswer } from '../mind/prompt.js';
 import { ShownAnswer } from '../mind/ShownAnswer.js';
 import { toolFirstArgs, writtenToolCalls } from '../mind/tool-text.js';
@@ -135,7 +135,7 @@ export class JudgeCase<TEntity = unknown> {
 		const { lens, verbs, format, signal } = this._deps;
 		const defs = this.toolDefs();
 		const messages:ChatMessage[] = [
-			{ role: 'system', content: format === 'text' || this._deps.toolRounds === 0 ? this._deps.system : [this._deps.system, ...defs.map(toolLine)].join('\n') },
+			{ role: 'system', content: format === ArcFormat.Unconstrained || this._deps.toolRounds === 0 ? this._deps.system : [this._deps.system, ...defs.map(toolLine)].join('\n') },
 			{ role: 'user', content: shown.length > 0 ? paragraphs([{ type: 'text', text: user }, ...shown]) : user },
 		];
 		const reader = new ReplyReader({ verbs, ids: idsOf(lens.persona.names), minChoices: lens.setting('minChoices'), explicitThinkAllowedInside: [], repairs: true });
@@ -146,9 +146,9 @@ export class JudgeCase<TEntity = unknown> {
 			const offered = toolsLeft > 0 ? defs : [];
 			const res = await chat({
 				messages,
-				responseFormat: format === 'schema' ? { name: 'reply', schema: verdictSchema(verbs, Object.fromEntries(offered.map((def) => [def.name, def.parameters]))), strict: true } : undefined,
-				tools: format !== 'text' || offered.length === 0 ? undefined : offered,
-				toolChoice: format !== 'text' || offered.length === 0 ? undefined : 'auto',
+				responseFormat: format === ArcFormat.ArcJSON ? { name: 'reply', schema: verdictSchema(verbs, Object.fromEntries(offered.map((def) => [def.name, def.parameters]))), strict: true } : undefined,
+				tools: format !== ArcFormat.Unconstrained || offered.length === 0 ? undefined : offered,
+				toolChoice: format !== ArcFormat.Unconstrained || offered.length === 0 ? undefined : 'auto',
 				enableReasoning: reasons,
 				...reasons ? { reasoningBudget: this._deps.reasoningBudget, reasoningWrapUpAt: this._deps.reasoningWrapUpAt, reasoningWrapUpLine: this._deps.reasoningWrapUpLine } : {},
 				signal,
@@ -175,7 +175,7 @@ export class JudgeCase<TEntity = unknown> {
 				continue;
 			}
 			const arc = reader.tryRead(this.verdictIn(res.content ?? '', defs));
-			this.tell({ kind: 'reply', who: this.who, reasoning: res.reasoning ?? '', arc: arc ? lens.shownSteps(arc, verbs, 'text') : '' });
+			this.tell({ kind: 'reply', who: this.who, reasoning: res.reasoning ?? '', arc: arc ? lens.shownSteps(arc, verbs, ArcFormat.ArcText) : '' });
 			if (arc || repairs <= 0) {
 				return arc;
 			}
@@ -195,7 +195,7 @@ export class JudgeCase<TEntity = unknown> {
 			return res.toolCalls.map((call) => ({ name: call.name, args: parsed(call.arguments) }));
 		}
 		const content = res.content ?? '';
-		if (this._deps.format !== 'text') {
+		if (this._deps.format !== ArcFormat.Unconstrained) {
 			const read = toolSteps(content, offered.map((def) => def.name));
 			return read?.verdict.length === 0 ? read.calls : [];
 		}
@@ -205,7 +205,7 @@ export class JudgeCase<TEntity = unknown> {
 
 	/** The verdict `content` holds, without the tool steps beside it. */
 	private verdictIn(content:string, defs:readonly ToolDef[]):string {
-		return this._deps.format === 'text' ? content : toolSteps(content, defs.map((def) => def.name))?.reply ?? content;
+		return this._deps.format === ArcFormat.Unconstrained ? content : toolSteps(content, defs.map((def) => def.name))?.reply ?? content;
 	}
 
 	/** Each of `calls` answered in turn, as the lens's own tools would answer it. */

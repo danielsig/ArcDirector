@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { formatChatLog } from './chat-log.js';
+import { formatChatLog, loggedProvider } from './chat-log.js';
+import { emptyInferClock, type DirectorLog } from '../director/director-types.js';
 
 describe('chatLog', () => {
 	it('puts message bodies in fences, not JSON strings', () => {
@@ -36,5 +37,22 @@ describe('chatLog', () => {
 		assert.equal(raw.message.includes('zzz'), false);
 		assert.equal(raw.schema?.name, 'reply');
 		assert.equal(formatChatLog({ model: 'muse' }).schema, undefined);
+	});
+
+	it('shows a grammar by its first rule\'s name only, and returns it whole apart', () => {
+		const grammar = 'root ::= reply\nreply ::= "zzz"\n';
+		const { message, schema } = formatChatLog({ model: 'gemma', grammar });
+		assert.match(message, /"grammar":"reply"/);
+		assert.equal(message.includes('zzz'), false);
+		assert.deepEqual(schema, { name: 'reply', grammar });
+	});
+});
+
+describe('loggedProvider', () => {
+	it('logs a reply grammar its server turned down as an error, with the server\'s words', async () => {
+		const logs:DirectorLog[] = [];
+		const provider = loggedProvider({ chat: async () => ({ content: 'wait()', toolCalls: [], grammarRefused: 'failed to parse grammar' }) }, emptyInferClock(), (entry) => logs.push(entry));
+		await provider.chat({ model: 'gemma-4-12b', messages: [{ role: 'user', content: 'go' }], grammar: 'reply ::= "wait()"' });
+		assert.deepEqual(logs.filter((entry) => entry.error).map((entry) => entry.message), ['gemma-4-12b answers free from now on: its server turned down the reply grammar: failed to parse grammar']);
 	});
 });

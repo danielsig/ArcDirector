@@ -4,8 +4,9 @@ import { describe, it } from 'node:test';
 import { parseArc } from '../arc/wire.js';
 import { VerbRegistry, STOCK_VERB_DEFS } from '../arc/stock-verbs.js';
 import { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
-import { DEFAULT_REASONING_INSTRUCTIONS, stablePrefix, reasoningLine, volatileBlock, conversationBlock, conversationHeader, seeMapHint, arcRepairHint, failedPart, ago, spanText } from './prompt.js';
+import { DEFAULT_REASONING_INSTRUCTIONS, stablePrefix, reasoningLine, volatileBlock, conversationBlock, conversationHeader, seeMapHint, arcRepairHint, writtenToolsHint, failedPart, ago, spanText } from './prompt.js';
 import { docsFor } from '../arc/schema.js';
+import { ArcFormat } from './mind-types.js';
 
 /** Tools by `names`, each with a description of its own and no args. */
 function toolDefs(...names:string[]):ToolDef[] {
@@ -38,10 +39,10 @@ describe('prompt split', () => {
 	});
 
 	it('shows give and offer moving the host currency, and says nothing about money without one', () => {
-		const system = stablePrefix('Baker', identity, verbs, { arcFormat: 'text', currency: 'shells' });
+		const system = stablePrefix('Baker', identity, verbs, { arcFormat: ArcFormat.Unconstrained, currency: 'shells' });
 		assert.ok(system.includes('give(item=shells, to=Player, quantity=5) pays 5 shells; saying so does not.'));
 		assert.ok(system.includes('In an offer, shells counts like any item: to sell ItemA for 5 shells, give {"ItemA":1} and get {"shells":5}.'));
-		assert.equal(/pays|shells/.test(stablePrefix('Baker', identity, verbs, { arcFormat: 'text' })), false);
+		assert.equal(/pays|shells/.test(stablePrefix('Baker', identity, verbs, { arcFormat: ArcFormat.Unconstrained })), false);
 	});
 
 	it('puts standing instructions in the system prefix, not goals', () => {
@@ -132,17 +133,17 @@ describe('prompt split', () => {
 
 	it('teaches while with the kit\'s own verbs: no say without one, in text or JSON', () => {
 		const quiet = verbs.view(verbs.list().map((spec) => spec.name).filter((name) => name !== 'say' && name !== 'follow'));
-		const text = stablePrefix('Guard', identity, quiet, { arcFormat: 'text' });
+		const text = stablePrefix('Guard', identity, quiet, { arcFormat: ArcFormat.Unconstrained });
 		assert.ok(text.endsWith('\n\nSteps run in order: each starts once the one before has ended. && runs the next only if it succeeded, || only if it failed.'), 'only how steps join');
-		assert.equal(stablePrefix('Guard', identity, quiet, { arcFormat: 'json' }).includes('"while"'), false);
-		const json = stablePrefix('Guard', identity, verbs, { arcFormat: 'json' });
+		assert.equal(stablePrefix('Guard', identity, quiet, { arcFormat: ArcFormat.ArcJSON }).includes('"while"'), false);
+		const json = stablePrefix('Guard', identity, verbs, { arcFormat: ArcFormat.ArcJSON });
 		assert.match(json, /\n\t\t"while":\[\{"verb":"say","text":"This way"\}\]\n/, 'one say, indented');
 		assert.equal((json.match(/"verb":"say"/g) ?? []).length <= 2, true);
-		assert.equal(stablePrefix('Guard', identity, verbs.view(verbs.list().map((spec) => spec.name).filter((name) => name !== 'follow')), { arcFormat: 'text' }).includes('or a follow'), false);
+		assert.equal(stablePrefix('Guard', identity, verbs.view(verbs.list().map((spec) => spec.name).filter((name) => name !== 'follow')), { arcFormat: ArcFormat.Unconstrained }).includes('or a follow'), false);
 	});
 
 	it('asks for Arc text when arcFormat is text', () => {
-		const system = stablePrefix('Guard', identity, verbs, { arcFormat: 'text' });
+		const system = stablePrefix('Guard', identity, verbs, { arcFormat: ArcFormat.Unconstrained });
 		assert.match(system, /Reply with only the Arc text/);
 		assert.match(system, /pick_up\(ItemA\) && give\(item=ItemA, to=Player\)/);
 		assert.match(system, /wander\(until=/);
@@ -172,7 +173,7 @@ describe('prompt split', () => {
 	});
 
 	it('sends a mind with a map to the map before it wanders', () => {
-		const system = stablePrefix('Forager', identity, verbs, { canSeeMap: true, arcFormat: 'text', tools: toolDefs('see_map') });
+		const system = stablePrefix('Forager', identity, verbs, { canSeeMap: true, arcFormat: ArcFormat.Unconstrained, tools: toolDefs('see_map') });
 		assert.match(system, /Looking for someone, a thing, or a place you do not see\? Call see_map first and go_to the name it shows\. Never ask where something is until see_map cannot find it\. wander\(until\) only for what the map does not name/);
 		assert.match(system, /otherwise see_map, or wander\(until\)\. Ask only if see_map cannot find it/);
 		assert.equal(system.match(/Never ask where something is/g)?.length, 1, 'said once, where it says to look');
@@ -182,7 +183,7 @@ describe('prompt split', () => {
 	it('lists tools as tools, never as Arc verbs', () => {
 		const system = stablePrefix('Guard', identity, verbs, {
 			canSeeMap: true,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			tools: toolDefs('see_map', 'observe'),
 		});
 		assert.match(system, /Tools you can call now: see_map, observe\./);
@@ -191,19 +192,19 @@ describe('prompt split', () => {
 		assert.match(system, /Never guess a fact a tool can check/);
 		assert.match(system, /never repeat a call/);
 		assert.equal(system.includes('with "Bread"'), false);
-		const lookup = stablePrefix('Guard', identity, verbs, { arcFormat: 'text', tools: toolDefs('observe', 'recall') });
+		const lookup = stablePrefix('Guard', identity, verbs, { arcFormat: ArcFormat.Unconstrained, tools: toolDefs('observe', 'recall') });
 		assert.equal(lookup.includes('Bread'), false, 'no worked lookup of world knowledge where the world has none');
 		assert.match(lookup, /Look it up once; if recall finds nothing, ask someone who might know./);
-		const knowing = stablePrefix('Guard', identity, verbs, { arcFormat: 'text', tools: toolDefs('observe', 'recall'), canRecallKnowledge: true });
+		const knowing = stablePrefix('Guard', identity, verbs, { arcFormat: ArcFormat.Unconstrained, tools: toolDefs('observe', 'recall'), canRecallKnowledge: true });
 		assert.match(knowing, /Call recall with "ItemA"/);
 		assert.equal(knowing.match(/Look it up once/g)?.length, 1, 'said once, in the knowledge hint');
 		assert.match(lookup, /Available verbs: [^\n]*\. observe and recall are tools, not verbs: call them as tools, never in the Arc\./, 'right after the verbs');
 		assert.match(lookup, /NEVER write `think` in the steps; only inside if\/else/);
 		const ledger = { name: 'ledger', description: 'What your books say.', parameters: { type: 'object', required: ['account'], properties: { account: { enum: ['debts', 'wages'] }, page: {} } } };
-		const schema = stablePrefix('Guard', identity, verbs, { arcFormat: 'schema', tools: [...toolDefs('earshot'), ledger] });
+		const schema = stablePrefix('Guard', identity, verbs, { arcFormat: ArcFormat.ArcJSON, tools: [...toolDefs('earshot'), ledger] });
 		assert.ok(schema.includes('Tools you can call now:\n- {"tool":"earshot"} — earshot it is\n- {"tool":"ledger","account":"debts|wages"} — What your books say.\nCall one by replying {"tool":"ledger","account":"debts|wages"}.'), 'each told as the reply that calls it, as a schema reply is sent no definitions');
 		assert.doesNotMatch(lookup, /observe it is/, 'sent as definitions in any other format');
-		assert.equal(stablePrefix('Guard', identity, new VerbRegistry().addAll(STOCK_VERB_DEFS, 'go_to', 'if'), { arcFormat: 'text' }).includes('NEVER write `think`'), false, 'not without think');
+		assert.equal(stablePrefix('Guard', identity, new VerbRegistry().addAll(STOCK_VERB_DEFS, 'go_to', 'if'), { arcFormat: ArcFormat.Unconstrained }).includes('NEVER write `think`'), false, 'not without think');
 		assert.match(system, /Once you know enough, emit only the Arc text/);
 		assert.match(system, /see_map is a tool, not a verb/);
 		assert.equal(system.includes('see_map({'), false);
@@ -213,29 +214,36 @@ describe('prompt split', () => {
 
 	it('shows think in an if/else built from verbs the kit has, the first row that fits', () => {
 		const think = (...names:('pick_up' | 'go_to')[]):string => stablePrefix('Guard', identity, new VerbRegistry().addAll(STOCK_VERB_DEFS, 'think', 'if', 'say', ...names)
-			.add('remove', { args: { thing: 'id' } }), { arcFormat: 'text' });
+			.add('remove', { args: { thing: 'id' } }), { arcFormat: ArcFormat.Unconstrained });
 		assert.match(think('pick_up', 'go_to'), /if \(pick_up\(ItemA\)\) \{\n\tgo_to\(PlaceA\)\n\} else \{/);
 		assert.match(think(), /if \(remove\(ThingA\)\) \{\n\tsay\("The way is clear"\)\n\} else \{\n\tthink\("what else blocks the way"\)\n\}/);
-		assert.match(stablePrefix('Guard', identity, new VerbRegistry().addAll(STOCK_VERB_DEFS, 'think', 'if'), { arcFormat: 'text' }), /if \(some\(others\)\) \{/);
+		assert.match(stablePrefix('Guard', identity, new VerbRegistry().addAll(STOCK_VERB_DEFS, 'think', 'if'), { arcFormat: ArcFormat.Unconstrained }), /if \(some\(others\)\) \{/);
 	});
 
 	it('repairs a tool written as an arc verb', () => {
-		const hint = arcRepairHint("unknown verb 'see_map'", 'text', ['see_map']);
+		const hint = arcRepairHint("unknown verb 'see_map'", ArcFormat.Unconstrained, ['see_map']);
 		assert.match(hint, /see_map is a tool, not a verb/);
 		assert.match(hint, /Never write see_map\(\.\.\.\) in the Arc/);
 		assert.equal(hint.includes('unknown verb'), false);
 	});
 
+	it('tells a held reply to call a tool by being the call, in the form it writes', () => {
+		assert.match(arcRepairHint("unknown verb 'see_map'", ArcFormat.ArcText, ['see_map']), /see_map is a tool, not a verb\. Reply see_map\(…its arguments\) to use it\. Never put it in the Arc\./);
+		assert.match(arcRepairHint("unknown verb 'see_map'", ArcFormat.ArcJSON, ['see_map']), /Reply \{"tool":"see_map", …its arguments\} to use it\. Never put it in the steps\./);
+		assert.match(writtenToolsHint(['see_map: …'], ArcFormat.ArcText), /Call a tool by replying name\(…its arguments\), never in the Arc\./);
+		assert.match(writtenToolsHint(['see_map: …'], ArcFormat.Unconstrained), /Call tools as tools, never in the Arc\./);
+	});
+
 	it('tells a bodiless mind that a verb of its units runs through command', () => {
 		const hive = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS, 'command').view(['command', 'wait']);
-		const hint = arcRepairHint("unknown verb 'say'", 'json', [], hive);
+		const hint = arcRepairHint("unknown verb 'say'", ArcFormat.ArcJSON, [], hive);
 		assert.match(hint, /say is for your units, run through a command whose arc contains say/);
-		assert.match(arcRepairHint("unknown verb 'dance'", 'json', [], hive), /not a valid Arc/);
+		assert.match(arcRepairHint("unknown verb 'dance'", ArcFormat.ArcJSON, [], hive), /not a valid Arc/);
 	});
 
 	it('tells a commander with a body of its own that a verb of its units is theirs, not its', () => {
 		const hive = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS, 'command').view(['command', 'wait']);
-		const hint = arcRepairHint("unknown verb 'say'", 'text', [], hive, '', true);
+		const hint = arcRepairHint("unknown verb 'say'", ArcFormat.Unconstrained, [], hive, '', true);
 		assert.match(hint, /^say is your units' verb, not yours: command\(who\) \{ say\(…\) \}\. Keep this conversation\./);
 		assert.equal(hint.includes('no body'), false);
 	});
@@ -248,10 +256,10 @@ describe('prompt split', () => {
 	});
 
 	it('discards verb-less prose on repair', () => {
-		const hint = arcRepairHint('expected verb', 'text', ['see_map'], new VerbRegistry().addAll(STOCK_VERB_DEFS));
+		const hint = arcRepairHint('expected verb', ArcFormat.Unconstrained, ['see_map'], new VerbRegistry().addAll(STOCK_VERB_DEFS));
 		assert.match(hint, /That prose is discarded/);
 		assert.match(hint, /Do the spoken job, not go_to or follow the speaker/);
-		const bare = arcRepairHint('expected verb', 'text', ['see_map'], new VerbRegistry().addAll(STOCK_VERB_DEFS, 'say', 'wait'));
+		const bare = arcRepairHint('expected verb', ArcFormat.Unconstrained, ['see_map'], new VerbRegistry().addAll(STOCK_VERB_DEFS, 'say', 'wait'));
 		assert.match(bare, /Do the spoken job\./);
 		assert.equal(bare.includes('go_to'), false);
 		assert.equal(bare.includes('follow'), false);
@@ -425,12 +433,12 @@ describe('prompt split', () => {
 		const catalog = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS);
 		catalog.add('shoot', { args: { target: 'id' }, help: 'needs a clear line of sight' });
 		const verbs = catalog.view(['command', 'when', 'law', 'unlaw', 'loop', 'smite']);
-		const stock = stablePrefix('Guard', identity, verbs, { arcFormat: 'text', hasUnits: true });
+		const stock = stablePrefix('Guard', identity, verbs, { arcFormat: ArcFormat.Unconstrained, hasUnits: true });
 		assert.match(stock, /Give units looping programs with a bunch of when/);
 		assert.match(stock, /shoot\(target\) — needs a clear line of sight/);
 		assert.match(stock, /unlaw\(name\) — drops that law/);
 		const system = stablePrefix('Guard', identity, verbs, {
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			verbInstructions: 'Hold the line.',
 			arcExample: 'command(who=units.filter("Archer"), arc=loop(shoot(others.filter("enemy").minBy(u => u.hp))))',
 		});
@@ -450,27 +458,26 @@ describe('prompt split', () => {
 		const catalog = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS);
 		catalog.add('shoot', { args: { target: 'id' }, help: 'needs a clear line of sight' });
 		const verbs = catalog.view(['command', 'when', 'law', 'unlaw', 'loop', 'choose', 'smite']);
-		for (const arcFormat of ['json', 'schema'] as const) {
-			const stock = stablePrefix('Guard', identity, verbs, { arcFormat, hasUnits: true });
-			assert.match(stock, /Reply with only the Arc JSON, \{"steps":\[…\]\}/);
-			assert.equal(stock.includes('No JSON, no prose'), false);
-			assert.match(stock, /"then" joins the next step/);
-			assert.equal(stock.includes('\twho='), false, 'no block layout in JSON');
-			const choose = stock.match(/choose takes a goal and a list of choices, each a name and its steps, as in:\n(\{"steps"[\s\S]*?\n\]\})\n/);
-			assert.ok(choose, 'the choose example is Arc JSON');
-			assert.equal(parseArc(choose[1], verbs)[0].verb, 'command');
-			const host = stablePrefix('Guard', identity, verbs, { arcFormat, arcExample: 'command(who=units.filter("Archer"), arc=loop(shoot(others.filter("enemy").minBy(u => u.hp))))' });
-			const hosted = host.match(/Example:\s+(\{"steps"[\s\S]*?\})\nYou are /);
-			assert.ok(hosted, 'the host example is shown as Arc JSON too');
-			assert.equal(parseArc(hosted[1], verbs)[0].args.who, "units.filter('Archer')");
-		}
+		const arcFormat = ArcFormat.ArcJSON;
+		const stock = stablePrefix('Guard', identity, verbs, { arcFormat, hasUnits: true });
+		assert.match(stock, /Reply with only the Arc JSON, \{"steps":\[…\]\}/);
+		assert.equal(stock.includes('No JSON, no prose'), false);
+		assert.match(stock, /"then" joins the next step/);
+		assert.equal(stock.includes('\twho='), false, 'no block layout in JSON');
+		const choose = stock.match(/choose takes a goal and a list of choices, each a name and its steps, as in:\n(\{"steps"[\s\S]*?\n\]\})\n/);
+		assert.ok(choose, 'the choose example is Arc JSON');
+		assert.equal(parseArc(choose[1], verbs)[0].verb, 'command');
+		const host = stablePrefix('Guard', identity, verbs, { arcFormat, arcExample: 'command(who=units.filter("Archer"), arc=loop(shoot(others.filter("enemy").minBy(u => u.hp))))' });
+		const hosted = host.match(/Example:\s+(\{"steps"[\s\S]*?\})\nYou are /);
+		assert.ok(hosted, 'the host example is shown as Arc JSON too');
+		assert.equal(parseArc(hosted[1], verbs)[0].args.who, "units.filter('Archer')");
 	});
 
 	it('command and law rules appear when the kit has crowd verbs', () => {
 		const catalog = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS);
 		catalog.add('slash', { args: { target: 'id' } });
 		const verbs = catalog.view(['command', 'when', 'law', 'unlaw', 'loop', 'smite']);
-		const system = stablePrefix('Guard', identity, verbs, { arcFormat: 'text', hasUnits: true });
+		const system = stablePrefix('Guard', identity, verbs, { arcFormat: ArcFormat.Unconstrained, hasUnits: true });
 		assert.match(system, /command\(who, arc\) assigns a sticky program/);
 		assert.match(system, /who is YOUR roster, never an enemy\. /);
 		assert.match(system, /one who that matches them all\. /);
@@ -488,7 +495,7 @@ describe('prompt split', () => {
 
 	it('tells a mind that commands no one so, and shows it no unit to command', () => {
 		const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS).view(['command', 'when', 'law', 'loop', 'go_to', 'wait']);
-		const system = stablePrefix('Guard', identity, verbs, { arcFormat: 'text' });
+		const system = stablePrefix('Guard', identity, verbs, { arcFormat: ArcFormat.Unconstrained });
 		assert.match(system, /who is YOUR roster, never an enemy: you command no one now\./);
 		assert.match(system, /one who that matches them all\. /);
 		assert.equal(system.includes('Example:\ncommand('), false);
@@ -496,7 +503,7 @@ describe('prompt split', () => {
 
 	it('shows a mind with units no command example to copy', () => {
 		const verbs = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS).view(['command', 'when', 'law', 'loop', 'go_to', 'wait']);
-		const system = stablePrefix('Guard', identity, verbs, { arcFormat: 'text', hasUnits: true });
+		const system = stablePrefix('Guard', identity, verbs, { arcFormat: ArcFormat.Unconstrained, hasUnits: true });
 		assert.match(system, /who is YOUR roster, never an enemy\. /);
 		assert.equal(system.includes('Example:\ncommand('), false);
 	});
@@ -519,7 +526,7 @@ describe('prompt split', () => {
 		}).addAll(STOCK_VERB_DEFS, 'wait');
 		const line = 'spawn — puts something new down, as spawn(kind, name=value, …) with from=a thing it starts from; as=its name; count=how many. e.g. spawn(Bench, from=Well); spawn(Wolf, count=4, from=Camp), wait(seconds?, until?)';
 		for (const style of ['full', 'compact'] as const) {
-			for (const arcFormat of ['text', 'json'] as const) {
+			for (const arcFormat of [ArcFormat.Unconstrained, ArcFormat.ArcText, ArcFormat.ArcJSON]) {
 				const system = stablePrefix('Guard', identity, verbs, { style, arcFormat });
 				assert.ok(system.includes(`Available verbs: ${line}`), `${style} ${arcFormat}`);
 				assert.equal(system.includes('spawn(kind, as?'), false);
@@ -578,7 +585,7 @@ describe('choose in prompts', () => {
 	const all = new VerbRegistry().addAll(STOCK_VERB_DEFS);
 
 	it('teaches choose to a character that has it', () => {
-		const text = stablePrefix('Guard', {}, all, { arcFormat: 'text' });
+		const text = stablePrefix('Guard', {}, all, { arcFormat: ArcFormat.Unconstrained });
 		assert.match(text, /choose\(goal, name=arc, …\) — a fast model picks one by name/);
 		assert.match(text, /as in:\nloop\(until=!some\(others\)\) \{\n\tchoose\("why you choose"\) \{\n\t\twander: wander\(\)\n\t\twait: wait\(\)\n\t\toffer: offer\(\)\n\t\}\n\}\n/, 'a block, every choice named');
 		const json = stablePrefix('Guard', {}, all);
@@ -591,20 +598,20 @@ describe('choose in prompts', () => {
 
 	it('says nothing of choose when it is withheld', () => {
 		const kit = all.view(all.list().map((spec) => spec.name).filter((name) => name !== 'choose'));
-		assert.equal(stablePrefix('Guard', {}, kit, { arcFormat: 'text' }).includes('choose'), false);
+		assert.equal(stablePrefix('Guard', {}, kit, { arcFormat: ArcFormat.Unconstrained }).includes('choose'), false);
 	});
 
 	it('teaches a collective whose kit grants choose to command it in a loop, ending on no more than two closers', () => {
 		const catalog = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS);
 		catalog.add('attack', { args: { target: 'id?' } });
-		const text = stablePrefix('Dawn', {}, catalog.view(['command', 'loop', 'choose', 'attack']), { arcFormat: 'text' });
+		const text = stablePrefix('Dawn', {}, catalog.view(['command', 'loop', 'choose', 'attack']), { arcFormat: ArcFormat.Unconstrained });
 		assert.match(text, /as in this command body:\nloop\(until=!some\(others\)\) \{\n\tchoose\("why you choose"\) \{\n\t\tattack: attack\(\)\n\t\twander: wander\(\)\n\t\twait: wait\(\)\n\t\}\n\}\n/);
 	});
 
 	it('never offers choose to a collective whose kit lacks it, even among nested arc verbs', () => {
 		const catalog = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS);
 		const kit = catalog.view(['command', 'when', 'loop', 'law', 'unlaw']);
-		const text = stablePrefix('Dawn', {}, kit, { arcFormat: 'text' });
+		const text = stablePrefix('Dawn', {}, kit, { arcFormat: ArcFormat.Unconstrained });
 		assert.match(text, /Nested arc verbs/);
 		assert.equal(text.includes('choose'), false);
 	});
@@ -616,7 +623,7 @@ describe('choose in prompts', () => {
 
 	it('does not mention loop or unlaw unless the kit grants them', () => {
 		const catalog = new VerbRegistry().addAll(STOCK_VERB_DEFS);
-		const choose = stablePrefix('Guard', {}, catalog.view(['choose', 'wait', 'wander']), { arcFormat: 'text' });
+		const choose = stablePrefix('Guard', {}, catalog.view(['choose', 'wait', 'wander']), { arcFormat: ArcFormat.Unconstrained });
 		assert.match(choose, /a fast model picks one by name/);
 		assert.equal(choose.includes('loop'), false);
 		const law = stablePrefix('Guard', {}, catalog.view(['law', 'wait']));

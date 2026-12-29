@@ -1,8 +1,8 @@
 // Model trials: real thoughts of a few small scenes, by model × variant × format, scored and tabled.
 //
 //   node scripts/trial.mjs <trial-file> [--models a,b] [--tasks a,b] [--variants a,b] [--samples N] [--budget N] [--cap N]
-//                          [--format text,json,schema] [--reasoning BUDGET] [--answer N] [--out DIR | --resume DIR] [--fake]
-//                          [--url URL] [--ctx N] [--parallel N] [--batch-wait S] [--progress 10,50] [--plan [--label TEXT]]
+//                          [--format unconstrained,text,json] [--reasoning BUDGET] [--answer N] [--out DIR | --resume DIR] [--fake]
+//                          [--server lmstudio|llamacpp] [--url URL] [--ctx N] [--parallel N] [--batch-wait S] [--progress 10,50] [--plan [--label TEXT]]
 //   node scripts/trial.mjs --unplan <id|all>
 //
 // A trial file's default export (see scripts/trial-example.mjs):
@@ -33,6 +33,8 @@
 //   load      LM Studio load settings over the model's own (`{ eval_batch_size: 2048 }`).
 //   cap       requests a thought may make (`--cap` wins): the thought ends there, scored as `capped`.
 //
+// `--format` names the Arc formats by the bench's words: `unconstrained` (the default), `text` (ArcText: held to the reply
+// grammar where the server takes one, else written as ArcJSON) and `json` (ArcJSON).
 // Each thought is the game's: the library's own prompt, tools, tool choice, endpoint, tool loop, repairs (one retry, per
 // step, as `game/src/director/adapter.ts`) and reasoning budget (`--reasoning`, 0 = off; `--answer` the tokens it may answer in past it), each model at its makers'
 // sampling. The run copies `arc-director/dist` into `<out>/dist` first and imports only that copy, so a rebuild meanwhile
@@ -56,7 +58,9 @@
 // over its last 20 runs' `rates`, else their average, else every model's, else a guess (the card says which), divided
 // by the run's slots.
 //
-// Models: LM Studio at `--url` (default http://localhost:1234; the desktop's over LM Link or its LAN address). Each
+// Models: on `--server llamacpp`, llama.cpp's server at `--url` (default http://127.0.0.1:8080) as it is, holding Arc text
+// to the reply grammar: the trial loads nothing, and a run that turns slow stops. Else LM Studio at `--url` (default
+// http://localhost:1234; the desktop's over LM Link or its LAN address). Each
 // model runs alone (everything else unloaded): as it is loaded already, else as LM Studio loads it, with at least
 // `TRIAL_PARALLEL` slots (8, and `SLOT_CONTEXT` tokens of context for each, since the slots share one context), then the
 // trial's `load`, `--parallel` (its slots and their context) and `--ctx` over that; it is reloaded only when one of those
@@ -102,13 +106,14 @@ const { values: opt, positionals: [trialFile] } = parseArgs({
 		samples: { type: 'string', default: '1' },
 		budget: { type: 'string', default: '200' },
 		cap: { type: 'string' },
-		format: { type: 'string', default: 'text' },
+		format: { type: 'string', default: 'unconstrained' },
 		reasoning: { type: 'string', default: '0' },
 		answer: { type: 'string' },
 		out: { type: 'string' },
 		resume: { type: 'string' },
 		fake: { type: 'boolean', default: false },
-		url: { type: 'string', default: 'http://localhost:1234' },
+		server: { type: 'string', default: 'lmstudio' },
+		url: { type: 'string' },
 		ctx: { type: 'string' },
 		parallel: { type: 'string' },
 		progress: { type: 'string', default: '10,50' },
@@ -118,6 +123,13 @@ const { values: opt, positionals: [trialFile] } = parseArgs({
 		label: { type: 'string' },
 	},
 });
+
+/** Each server `--server` names, by its word: where it is unless `--url` says, and whether the trial loads its models. */
+const SERVERS = { lmstudio: { url: 'http://localhost:1234', loadsModels: true }, llamacpp: { url: 'http://127.0.0.1:8080', loadsModels: false } };
+const server = SERVERS[opt.server] ?? fail(`no server ${opt.server}: --server takes ${Object.keys(SERVERS).join(', ')}`);
+opt.url ??= server.url;
+/** Whether the trial loads each model as it runs it, and loads again what was loaded at the start. */
+const loadsModels = !opt.fake && server.loadsModels;
 
 const ROOT = join(tmpdir(), 'arc-trials');
 const QUEUE = join(ROOT, 'queue.json');
@@ -140,7 +152,7 @@ if (opt.unplan) {
 	process.exit(0);
 }
 if (!trialFile) {
-	console.error('usage: node scripts/trial.mjs <trial-file> [--models a,b] [--tasks a,b] [--samples N] [--budget N] [--cap N] [--format text,json,schema] [--fake] [--out DIR | --resume DIR]');
+	console.error('usage: node scripts/trial.mjs <trial-file> [--models a,b] [--tasks a,b] [--samples N] [--budget N] [--cap N] [--format unconstrained,text,json] [--fake] [--out DIR | --resume DIR]');
 	process.exit(1);
 }
 
@@ -189,6 +201,9 @@ if (!opt.resume || !existsSync(dist)) {
 	writeFileSync(join(dist, 'package.json'), '{ "type": "module" }\n');
 }
 const lib = await import(pathToFileURL(join(dist, 'index.js')).href);
+/** Each Arc format by its word in `--format`. */
+const { ARC_FORMAT_WORDS: ARC_FORMATS } = await import(pathToFileURL(join(dist, 'bench/index.js')).href);
+formats.filter((word) => !Object.hasOwn(ARC_FORMATS, word)).forEach((word) => fail(`no format ${word}: --format takes ${Object.keys(ARC_FORMATS).join(', ')}`));
 const testing = await import(pathToFileURL(join(dist, 'testing/index.js')).href);
 if (!opt.plan) {
 	console.log(`out: ${out}`);
@@ -289,7 +304,7 @@ async function think({ model, task, variant, format, s }) {
 		return res;
 	};
 	const settings = {
-		mind: { arcFormat: format, repairRetries: 1, repairPerStep: true, repairUnknownFields: true, ...trial.mind },
+		mind: { arcFormat: ARC_FORMATS[format], repairRetries: 1, repairPerStep: true, repairUnknownFields: true, ...trial.mind },
 		onThought: (e) => {
 			if (e.kind === 'start') {
 				turns = 0;
@@ -308,14 +323,14 @@ async function think({ model, task, variant, format, s }) {
 	};
 	/** The task's scene played by the library's `playScenario`, on a provider whose requests go through `ask`. */
 	const playScenario = () => {
-		const provider = providerOf({ lib, testing }, { isFake, config, task, format, variant });
+		const provider = providerOf({ lib, testing }, { isFake, server: opt.server, config, task, format, variant });
 		const chat = provider.transport.chat.bind(provider.transport);
 		provider.transport.chat = (req) => ask(req, chat);
 		return testing.playScenario(sceneOf(task, variant, format, patches), (d) => d.addProvider(provider).withMind(settings.mind).onThought(settings.onThought));
 	};
 	const t0 = Date.now();
 	try {
-		run.end = await (games ? games.play({ task: task.id, variant, format, isFake, config, mind: settings.mind }, { ask, onThought: settings.onThought }) : playScenario());
+		run.end = await (games ? games.play({ task: task.id, variant, format, isFake, server: opt.server, config, mind: settings.mind }, { ask, onThought: settings.onThought }) : playScenario());
 	}
 	catch (err) {
 		// A capped thought ended as it was meant to.
@@ -408,7 +423,7 @@ const cellOf = (r) => [r.model, r.variant, r.format, r.task?.id ?? r.task, r.s].
 const judged = existsSync(judgedFile) && opt.resume ? readFileSync(judgedFile, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
 const finished = new Set(judged.map(cellOf));
 const cut = [];
-const atStart = opt.fake || opt.plan ? [] : await loaded();
+const atStart = !loadsModels || opt.plan ? [] : await loaded();
 process.once('SIGINT', () => {
 	stopped = 'interrupted';
 	console.log('interrupted: cutting off the thoughts under way');
@@ -691,7 +706,7 @@ try {
 		report('running');
 		// Loaded, and loaded again with half the slots after each stretch that turned slow, down to 1.
 		for (let n; ;) {
-			if (!opt.fake) {
+			if (loadsModels) {
 				await useModel(model, n);
 			}
 			modelStart = Date.now();
@@ -737,7 +752,7 @@ try {
 			if (!slow || stopped || todo.length === 0) {
 				break;
 			}
-			if (parallel <= 1) {
+			if (parallel <= 1 || !loadsModels) {
 				stopped = slow;
 				break;
 			}

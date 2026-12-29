@@ -15,7 +15,7 @@
 // variant per fake: `right` should win every task, `wrong` none.
 //
 //   node scripts/trial.mjs scripts/trials/workshop-regression-trial.mjs --fake
-//   node scripts/trial.mjs scripts/trials/workshop-regression-trial.mjs --models google/gemma-4-12b-qat --samples 4 --format schema --reasoning 512
+//   node scripts/trial.mjs scripts/trials/workshop-regression-trial.mjs --models google/gemma-4-12b-qat --samples 4 --format json --reasoning 512
 import { loadGame, openGame } from './game-harness.mjs';
 
 const [lib, parts, { PlayerInput }, { Container }, { Interior }, { Door }, { playerSay }, { WORKSHOP }, { WORKSHOP_SKILLS }, { DemoMeshRenderer }, { characterModel }, { coinsOf }, { listCarried, tryInsert }, { instantiateDef }, { getDef }, { DEMO_LAND }] = await loadGame(

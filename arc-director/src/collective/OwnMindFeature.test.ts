@@ -7,6 +7,7 @@ import '../director/shortcuts.js';
 import { STOCK_COLLECTIVE_VERBS } from './collective-verbs.js';
 import type { OwnMindOptions } from './OwnMindFeature.js';
 import { sleep } from '../turn.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 type Body = { id:string };
 
@@ -32,7 +33,7 @@ async function stage(options:OwnMindOptions<Body> = {}) {
 	const quiet = { rethinkingThreshold: 0, skipMajor: true };
 	const director = await new ArcDirector<Body>()
 		.addFake({ chat: (req) => ({ content: req.thread === 'Street' ? 'wait()' : replies[req.thread ?? ''] ?? 'say("hm")', toolCalls: [] }) })
-		.withMind({ arcFormat: 'text' })
+		.withMind({ arcFormat: ArcFormat.Unconstrained })
 		.withVerbs((v) => v.addStock()
 			.addStockCollective())
 		.withOwnMind({ quiet: 5, ...options })

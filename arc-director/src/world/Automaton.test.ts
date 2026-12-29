@@ -9,6 +9,7 @@ import { SceneWorldbuilding } from '../scenario/scene-worldbuilding.js';
 import { SceneWorld } from '../scenario/scene-world.js';
 import { ControlReach } from './ControlsFeature.js';
 import { Automaton } from './Automaton.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 const PRESS = 'add_control(Press) {\n\tbutton(Make) {\n\t\twait(10)\n\t\tspawn(Gear, by=me)\n\t}\n\tbutton(Hum) {\n\t\tsay("The press hums.")\n\t}\n}';
 
@@ -20,7 +21,7 @@ async function workshop(save?:DirectorJSON) {
 	const craft = new SceneWorldbuilding(world, { places: [{ id: 'Yard', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }], kinds: { Gear: { type: 'thing' } } });
 	const heard:string[][] = [];
 	const director = await new ArcDirector<string>()
-		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
+		.withMind({ arcFormat: ArcFormat.Unconstrained, rethinkingThreshold: 0 })
 		.withPriorityMindQueue({ mayThink: () => false })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 		.withVerbs((v) => v.addStock().addStockGamemaster())

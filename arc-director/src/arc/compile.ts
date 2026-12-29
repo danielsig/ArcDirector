@@ -4,7 +4,7 @@ import { CHOOSE_VERB, isFree, type VerbRegistry } from './stock-verbs.js';
 import { ArcError, eachStep, firstStep, mapArgs, stepsBeyond, type Arc, type Step } from './arc-types.js';
 import { choicesOf } from './choose.js';
 import { finishedSteps, finishedText, parseArc } from './wire.js';
-import type { ArcFormat } from '../mind/mind-types.js';
+import { ARC_FORMATS, type ArcFormat } from '../mind/mind-types.js';
 import { catalogEntities, unboundCalls } from '../expr/eval.js';
 import type { Catalog } from '../expr/expr-types.js';
 import { plainTagTests } from '../expr/tag-tests.js';
@@ -126,7 +126,7 @@ export class ReplyReader {
 	 * same array as before.
 	 */
 	public soFar(content:string, format:ArcFormat):Arc {
-		const done = format === 'text' ? finishedText(content) : finishedSteps(content);
+		const done = ARC_FORMATS[format].isText ? finishedText(content) : finishedSteps(content);
 		if (done !== this._soFar.done) {
 			this._soFar = { done, steps: this.finished(done) };
 		}

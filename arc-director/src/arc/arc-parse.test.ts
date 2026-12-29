@@ -168,7 +168,7 @@ describe('VerbRegistry.addAll', () => {
 		assert.deepEqual(inner(arc).map((step) => step.verb), ['go_to', 'wait']);
 		assert.equal(arc[0].then, 'if_failed');
 		assert.equal(arc[1].verb, 'say');
-		assert.equal(formatArc(arc, verbs()), '(go_to(Keep) && wait(1)) || say(fail.reason)');
+		assert.equal(formatArc(arc, verbs()), '(go_to(Keep) && wait(1)) || say("fail.reason")');
 		assert.throws(() => parseArcText('(go_to(Keep) && hex(Healer))', verbs()), /unknown verb 'hex'/);
 	});
 
@@ -267,8 +267,8 @@ describe('kit views and command(who)', () => {
 		assert.equal(read('say(to=Bram) Come with me && wander'), 'say(to=Bram, text="Come with me") && wander()');
 		assert.equal(read('say(to=Bram) Come with me; wander'), 'say(to=Bram, text="Come with me") ; wander()');
 		assert.equal(read('say(as=whisper) Keep quiet, to=Bram'), 'say(as=whisper, text="Keep quiet", to=Bram)', 'an arg of its own after the words');
-		assert.equal(read('say(to=Bram) Hi // greet'), 'say(to=Bram, text=Hi)');
-		assert.equal(read('say(to=Bram) "Quiet".'), 'say(to=Bram, text=Quiet.)');
+		assert.equal(read('say(to=Bram) Hi // greet'), 'say(to=Bram, text="Hi")');
+		assert.equal(read('say(to=Bram) "Quiet".'), 'say(to=Bram, text="Quiet.")');
 		assert.equal(read('say(to=Bram) Leave, or else you will see; I mean it.'), 'say(to=Bram, text="Leave, or else you will see; I mean it.")', 'speech holds an else or a ; before no step');
 	});
 

@@ -88,7 +88,7 @@ export type HudModelOption = {
 	/** Known to be a mixture of experts, so how many run is a setting. */
 	isMixtureOfExperts?:boolean;
 	/** It runs on llama.cpp, and loads with its settings. */
-	isLlamaCpp?:boolean;
+	isLlamaCPP?:boolean;
 	maxContextLength?:number;
 	/** The settings of its loaded copy. */
 	loadedConfig?:HttpLoadConfig;

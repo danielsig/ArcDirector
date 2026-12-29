@@ -7,6 +7,7 @@ import { dummyEntity } from '../expr/natives.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
 import type { Inventory, ItemRow, ItemWords } from './carrying.js';
 import type { SenseReading } from '../mind/SenseReading.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 /** Says a row with `rust` in its state is rusty, and calls one with `name` in its state by that. */
 class Rust extends Feature<string> {
@@ -18,7 +19,7 @@ class Rust extends Feature<string> {
 /** Mira and Bram, who carry what `bags` says, the Rust feature wording their rows. */
 async function pair(bags:{ readonly [id:string]:Inventory }) {
 	const director = await new ArcDirector<string>()
-		.withMind({ arcFormat: 'text' })
+		.withMind({ arcFormat: ArcFormat.Unconstrained })
 		.withPriorityMindQueue({ mayThink: () => false })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 		.withVerbs((v) => v.addStock())

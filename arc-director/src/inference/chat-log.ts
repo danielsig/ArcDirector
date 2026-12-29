@@ -90,7 +90,8 @@ function fence(text:string):string {
 
 /**
  * A response-format schema is kilobytes of grammar, so the message shows its name (wire `response_format` or raw
- * `responseFormat`) and the schema comes back apart, for a stored log to keep once.
+ * `responseFormat`) and the schema comes back apart, for a stored log to keep once. A GBNF `grammar` is shown by its
+ * first rule's name, `reply`, and comes back apart the same way, as `{ name, grammar }`.
  */
 function schemaNamed(payload:unknown):{ payload:unknown; schema?:{ [key:string]:unknown } } {
 	if (!isRecord(payload)) {
@@ -107,6 +108,10 @@ function schemaNamed(payload:unknown):{ payload:unknown; schema?:{ [key:string]:
 	if (isRecord(raw) && typeof raw.name === 'string') {
 		schema = raw;
 		out['responseFormat'] = raw.name;
+	}
+	if (typeof out['grammar'] === 'string') {
+		schema = { name: 'reply', grammar: out['grammar'] };
+		out['grammar'] = schema.name;
 	}
 	return { payload: out, schema };
 }
@@ -168,6 +173,9 @@ export function loggedProvider(inner:InferenceProvider, clock:InferClock, log:(e
 				}
 				const ms = Math.round(performance.now() - t0);
 				recordInfer(clock, req.thread, ms, res);
+				if (res.grammarRefused !== undefined) {
+					log({ name, message: `${req.model} answers free from now on: its server turned down the reply grammar: ${res.grammarRefused}`, error: true });
+				}
 				const parts = [`${ms}ms`];
 				if (res.promptMs !== undefined) {
 					parts.push(`ctx ${Math.round(res.promptMs)}ms`);

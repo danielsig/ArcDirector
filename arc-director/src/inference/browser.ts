@@ -131,7 +131,7 @@ export type BrowserProviderOptions = {
  * Models that run in the page, on the GPU through WebGPU, with wllama: llama.cpp's server compiled to WebAssembly,
  * answering several thoughts at once. A model is the URL of a GGUF of any size, or of its first part when split with
  * `llama-gguf-split` (`…-00001-of-00004.gguf`). Requests go through {@link HttpProvider}, as to any OpenAI-style server,
- * so the schema, sampling, thinking and its budget work as they do with LM Studio. It holds one model at a time, so
+ * so the schema, the grammar, sampling, thinking and its budget work as they do with llama.cpp's server. It holds one model at a time, so
  * loading another unloads it, and the browser keeps every download, so a second load reads from disk. {@link shared}
  * is the page's one, so a loaded model outlives each director; the host sets it once, saying where it serves the
  * engine: `BrowserProvider.shared = new BrowserProvider({ wasm })`.
@@ -168,8 +168,9 @@ export class BrowserProvider implements InferenceProvider {
 	constructor(opts:BrowserProviderOptions) {
 		this._wasm = opts.wasm;
 		this._fetch = inPageFetch(() => this._current?.ready);
-		// The engine ends reasoning at its budget and answers in the same request, so the client never cuts it.
-		this._http = new HttpProvider({ baseURL: IN_PAGE_URL, fetch: this._fetch, budgetField: 'thinking_budget_tokens' });
+		// The engine ends reasoning at its budget and answers in the same request, so the client never cuts it; it holds an
+		// answer to a grammar as llama.cpp's server does.
+		this._http = new HttpProvider({ baseURL: IN_PAGE_URL, fetch: this._fetch, budgetField: 'thinking_budget_tokens', grammarField: 'grammar' });
 	}
 
 	/** The page's engine for chat models, which {@link Wllama} runs them on. The host sets it first. */
@@ -308,6 +309,10 @@ export class BrowserProvider implements InferenceProvider {
 	public forgetModel(model:string):void {
 		this._settings.delete(model);
 		this._http.forgetModel(model);
+	}
+
+	public takesGrammar(model:string):boolean {
+		return this._http.takesGrammar(model);
 	}
 
 	/** Load `model` with the projector file at `url` from now on (`ModelSpec.mmproj`), or without one. */
@@ -563,6 +568,7 @@ export class Wllama extends ModelProvider {
 			},
 			loadedAs: (model) => engineFor(model).loadedAs(model),
 			forgetModel: (model) => engineFor(model).forgetModel(model),
+			takesGrammar: (model) => engineFor(model).takesGrammar(model),
 		}, _config);
 	}
 

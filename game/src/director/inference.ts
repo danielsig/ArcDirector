@@ -210,7 +210,7 @@ export function menuCustomServers(p:Prefs, sampling:SamplingSource = 'menu'):{ p
 }
 
 /**
- * The llama.cpp server for `addHttp`: the menu's models while NPCs think on it, and the speech models the menu runs on
+ * The llama.cpp server for `addLlamaCPP`: the menu's models while NPCs think on it, and the speech models the menu runs on
  * it ({@link menuSpeech}).
  */
 export function menuLlama(p:Prefs, sampling:SamplingSource = 'menu'):HttpConfig {
@@ -458,7 +458,7 @@ function modelOptions(catalog:ModelInfo[]):HudModelOption[] {
 			gb: m.sizeBytes === undefined ? undefined : m.sizeBytes / 1e9,
 			reasoning: m.reasoning?.allowed,
 			isMixtureOfExperts: m.isMixtureOfExperts,
-			isLlamaCpp: !m.format || m.format === 'gguf',
+			isLlamaCPP: !m.format || m.format === 'gguf',
 			maxContextLength: m.maxContextLength,
 			loadedConfig: m.loadedConfig,
 			modalities: m.modalities,

@@ -10,6 +10,7 @@ import { sleep } from '../turn.js';
 import type { Transfer } from '../world/world-types.js';
 import type { QuestEvent } from './QuestsFeature.js';
 import { showNamingText } from './text-with-ids.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 const CHARACTERS = ['Mira', 'Bram', 'Player'];
 
@@ -18,7 +19,7 @@ async function glen(flags = new Set<string>(), gold:{ [id:string]:number } = { M
 	const moves:Transfer<string>[] = [];
 	const events:QuestEvent[] = [];
 	const director = await new ArcDirector<string>()
-		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
+		.withMind({ arcFormat: ArcFormat.Unconstrained, rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 		.withVerbs((v) => v.addStock().addStockGamemaster())

@@ -8,6 +8,7 @@ import { ShownAnswer } from '../mind/ShownAnswer.js';
 import type { SimStage, SimulationOptions, WorldSim } from '../world/SimulationFeature.js';
 import { GUARD_OF_INVENTIONS, INVENTION_GUARD, INVENTION_RULE } from './GuardFeature.js';
 import { sleep } from '../turn.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 interface Body {
 	id:string;
@@ -29,7 +30,7 @@ async function guarded(replies:string[], verdict:string | string[]) {
 	const asked:ChatRequest[] = [];
 	const thoughts:ChatRequest[] = [];
 	const director = await new ArcDirector<Body>()
-		.withMind({ arcFormat: 'text' })
+		.withMind({ arcFormat: ArcFormat.Unconstrained })
 		.addFake({ chat: (req) => {
 			if (chatContentText(req.messages[0]?.content).startsWith('You check a plan')) {
 				asked.push(req);
@@ -205,7 +206,7 @@ async function inventors(reply:string, verdict:string | string[], simulation?:Si
 	const verdicts = [verdict].flat();
 	const asked:ChatRequest[] = [];
 	const director = await new ArcDirector<Body>()
-		.withMind({ arcFormat: 'text' })
+		.withMind({ arcFormat: ArcFormat.Unconstrained })
 		.addFake({ chat: (req) => {
 			if (chatContentText(req.messages[0]?.content).startsWith('You check a plan')) {
 				asked.push(req);

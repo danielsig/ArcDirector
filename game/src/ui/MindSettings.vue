@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { HttpLoadConfig } from 'arc-director';
+import { ArcFormat, type HttpLoadConfig } from 'arc-director';
 import { BROWSER_AUTO } from '../director/inference';
 import {
 	AUTO,
@@ -83,7 +83,7 @@ const rows = computed(() => LOAD_PREFS.filter((key) => {
 	if (key === 'contextLength' || key === 'maxParallel') {
 		return true;
 	}
-	return onLMStudio.value && props.model?.isLlamaCpp !== false && (key !== 'numExperts' || !!props.model?.isMixtureOfExperts);
+	return onLMStudio.value && props.model?.isLlamaCPP !== false && (key !== 'numExperts' || !!props.model?.isMixtureOfExperts);
 }));
 
 /** What a setting on Auto is loaded as, when that is known. */
@@ -150,16 +150,16 @@ function onRange(ev:Event):number {
 				<select
 					:value="value('arcFormat')"
 					:class="{ changed: isChanged('arcFormat') }"
-					title="How NPCs write their Arc: text, JSON, or JSON the server must follow (schema)"
+					title="How NPCs write their Arc: as text held to its form where the server can (else as ArcJSON), as JSON held to its form, or as text nothing holds"
 					@change="set('arcFormat', ($event.target as HTMLSelectElement).value as Prefs['arcFormat'])"
 				>
-					<option value="text">Text</option>
-					<option value="json">JSON</option>
-					<option value="schema">Schema</option>
+					<option :value="ArcFormat.ArcText">ArcText</option>
+					<option :value="ArcFormat.ArcJSON">ArcJSON</option>
+					<option :value="ArcFormat.Unconstrained">Unconstrained</option>
 				</select>
 			</label>
-			<p v-if="value('arcFormat') !== 'schema'" class="tip">
-				&ldquo;Schema&rdquo; is the recommended Arc format. It keeps NPCs from writing plans the game can't read, so they don't waste time correcting their mistakes.
+			<p v-if="value('arcFormat') !== ArcFormat.ArcText" class="tip">
+				&ldquo;ArcText&rdquo; is the recommended Arc format. It keeps NPCs from writing plans the game can't read, so they don't waste time correcting their mistakes.
 			</p>
 			<div class="set" :class="{ dim: value('maxParallel') === 1 }">
 				<span class="name" :title="value('maxParallel') === 1 ? 'Only matters with more than one parallel thinker' : 'Start NPCs’ thoughts together once the model is free'">Wait for idle</span>

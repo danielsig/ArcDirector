@@ -33,6 +33,10 @@ function formatArg(v:StepArg, kind:string | undefined):string {
 		if ((kind === undefined || HOLE_KINDS.has(argBase(kind))) && needsFilling(v)) {
 			return quoteText(v);
 		}
+		// Prose is always quoted, as the reply grammar holds it: a bare word would end it at the first space.
+		if (argBase(kind) === 'text') {
+			return JSON.stringify(v);
+		}
 		if (/[A-Za-z_][\w.]*\(/.test(v) || EXPR_KINDS.has(argBase(kind))) {
 			return v;
 		}

@@ -3,22 +3,24 @@ import { parseArcText } from '../arc/arc-parse.js';
 import { formatArc, formatArcBlocks } from '../arc/arc-format.js';
 import { arcJSONBlocks, arcSoFar, finishedSteps, replyBreakdown } from '../arc/wire.js';
 import { docsFor, nestedVerbHelp, replySchema } from '../arc/schema.js';
+import { replyGrammar } from '../arc/reply-grammar.js';
 import { FOCUS_EDIT_VERBS, INSTEAD_VERB, isFree, PASS_VERB, VerbRegistry, WATCH_EDIT_VERBS, STOCK_VERB_DEFS } from '../arc/stock-verbs.js';
 import type { Arc, ArcResult, ArcResultJSON, Step } from '../arc/arc-types.js';
 import { ArcError, BlockedArcError, resultFromJSON, resultToJSON } from '../arc/arc-types.js';
 import { evaluate } from '../expr/eval.js';
 import { observeExpr } from '../expr/stringify.js';
 import { cloneEntity } from '../expr/prev.js';
-import { DEFAULT_WRAP_UP_LINE, type ChatContentPart, type ChatDelta, type ChatMessage, type ChatResponse, type JsonSchemaResponseFormat, type ToolDef } from '../inference/provider.js';
+import { DEFAULT_WRAP_UP_LINE, type ChatContentPart, type ChatDelta, type ChatMessage, type ChatRequest, type ChatResponse, type ToolDef } from '../inference/provider.js';
 import { TokenRatio } from '../inference/TokenRatio.js';
 import { extractJson, isRecord, type JsonSchema, type JsonValue, type Scalar } from '../json.js';
 import { SenseReading } from './SenseReading.js';
 import { mergeTags, restsOnFact, type RestsOn } from '../memory/store.js';
-import type { ArcFormat, ConversationTurn, FollowUpOptions, HeldEvent, HeldEventJSON, LookupRound, MindEvent, Saved, Sense, StepFailure, ThoughtEvent, ToolSpec } from './mind-types.js';
+import { ARC_FORMATS, ArcFormat } from './mind-types.js';
+import type { ConversationTurn, FollowUpOptions, HeldEvent, HeldEventJSON, LookupRound, MindEvent, Saved, Sense, StepFailure, ThoughtEvent, ToolSpec } from './mind-types.js';
 import { ShownAnswer } from './ShownAnswer.js';
 import { DEFAULT_YOU_SYMBOL } from './map.js';
 import { mannerText, type Feature, type PromptPart } from '../director/Feature.js';
-import { jsonToolCall, toolFirstArgs, writtenToolCalls } from './tool-text.js';
+import { jsonToolCall, textToolCall, toolFirstArgs, writtenToolCalls } from './tool-text.js';
 import { sensesBlocks, arcRepairHint, BESIDE_VERBS, LOOKUP_FACTS_ASK, NAMES_OVER_NUMBERS, LOOKUP_FACTS_FORMAT, lookupFactsLine, failedPart, failedStepHint, faultLine, followUpHead, followUpTurn, FOLLOW_UP_SUMMARY_ASK, beforeNowLine, LAST_RESULT_HEAD, heardMidThoughtHint, NO_LOOKUPS_LEFT, nothingFoundThen, partRepairHint, programFiles, refusedCall, RunState, spanText, thinkOnHint, reasoningCutHint, writtenToolsHint, toolAnswer, toolResultHint, listAnswer, repeatOutputHint, reviseGoalsAsk, stablePrefix, reasoningLine, volatileBlock, type PromptStyle, type ReasoningInstructions } from './prompt.js';
 import type { SightClause } from '../perception/perception-types.js';
 import { idsOf, mapArc, mapExpr, mapLawName, namesOf } from './ids.js';
@@ -104,7 +106,7 @@ export type MindSettings = {
 	 * kept in long-term memory, where `recall` finds it; the pins drop once a thought has read them. Default 5.
 	 */
 	lawResults?:number;
-	/** How the model writes an Arc: `text` (`go_to() && wait()`), `json`, or `schema` (JSON the server must follow). Default `schema`. */
+	/** How the model writes an Arc, and what holds its reply ({@link ArcFormat}). Default {@link ArcFormat.ArcText}. */
 	arcFormat?:ArcFormat;
 	/** The standing reasoning line per reasoning state. The prompt follows the model's reasoning switch. Defaults: `on` {@link DEFAULT_REASONING_INSTRUCTIONS}, `off` nothing. */
 	reasoningInstructions?:ReasoningInstructions;
@@ -279,7 +281,7 @@ export const MIND_DEFAULTS = {
 	minThoughtInterval: 0,
 	strategicInterval: 180,
 	lawResults: 5,
-	arcFormat: 'schema',
+	arcFormat: ArcFormat.ArcText,
 	toolRounds: DEFAULT_TOOL_ROUNDS,
 	maxInterruptionsPerThought: 1,
 	repairRetries: 0,
@@ -320,9 +322,22 @@ export type MindModel = {
 	reasoning:boolean;
 	/** How much of the standing rules it is told: see {@link PromptStyle}. */
 	promptStyle:PromptStyle;
-	/** Whether it writes only JSON Arcs, as one trained on them does: `text` is then asked as `schema`. */
+	/** Whether it writes only JSON Arcs, as one trained on them does: Arc text is then asked as {@link ArcFormat.ArcJSON}. */
 	jsonOnly:boolean;
+	/** Whether its server holds its replies to a grammar as it reasons now ({@link InferenceProvider.takesGrammar}). */
+	takesGrammar:boolean;
 };
+
+/**
+ * The format a mind set to write `format` writes in on `model`: Arc text held to a grammar where its server takes one,
+ * else Arc JSON held to the schema; and Arc JSON whatever is set for a model that writes only JSON.
+ */
+export function arcFormatOn(format:ArcFormat, model:Pick<MindModel, 'jsonOnly' | 'takesGrammar'>):ArcFormat {
+	if (ARC_FORMATS[format].isText && model.jsonOnly) {
+		return ArcFormat.ArcJSON;
+	}
+	return format === ArcFormat.ArcText && !model.takesGrammar ? ArcFormat.ArcJSON : format;
+}
 
 /**
  * A conversation a mind keeps for a follow-up, its reply last, and the prompt it began from. What a server counted of it
@@ -715,10 +730,9 @@ export class Mind<TEntity = unknown> {
 		return (this.settings[key] ?? this._deps.defaults?.[key] ?? (MIND_DEFAULTS as MindSettings)[key]) as Setting<K>;
 	}
 
-	/** How this mind writes an Arc: its `arcFormat`, but never `text` for a model that writes only JSON ({@link MindModel.jsonOnly}). */
+	/** How this mind writes an Arc now: its `arcFormat` as its model takes it ({@link arcFormatOn}). */
 	public get arcFormat():ArcFormat {
-		const format = this.setting('arcFormat');
-		return format === 'text' && this.thinksWith.jsonOnly ? 'schema' : format;
+		return arcFormatOn(this.setting('arcFormat'), this.thinksWith);
 	}
 
 	/** The character or collective this mind thinks for. */
@@ -1463,7 +1477,8 @@ export class Mind<TEntity = unknown> {
 		const ask = (messages:ChatMessage[], reasoning?:boolean):Promise<ChatResponse> => chat({
 			thread: this.id,
 			messages,
-			responseFormat: format === 'schema' ? { name: 'goals', schema: GOALS_SCHEMA, strict: true } : undefined,
+			// Goals in Arc text are free: the reply may be empty, which no reply grammar holds.
+			responseFormat: format === ArcFormat.ArcJSON ? { name: 'goals', schema: GOALS_SCHEMA, strict: true } : undefined,
 			enableReasoning: reasoning,
 			reasoningWrapUpLine: this.setting('reasoningWrapUpLine'),
 		});
@@ -1480,7 +1495,7 @@ export class Mind<TEntity = unknown> {
 			return;
 		}
 		try {
-			if (format === 'text') {
+			if (ARC_FORMATS[format].isText) {
 				for (const step of arcSteps(parseArcText(res.content, GOAL_VERBS))) {
 					this.editPersona(step, this.voice);
 				}
@@ -1550,8 +1565,7 @@ export class Mind<TEntity = unknown> {
 		const file = { path: 'program.arc', who: '', lines, marks, state: RunState.Running, seconds: state.seconds, unit: this.setting('timeUnit'), endings: [] };
 		const active = voice.activeVerbs();
 		const instead = active.has(INSTEAD_VERB) && active.has('go_to') ? this.shownSteps([{ verb: INSTEAD_VERB, args: { arc: [{ verb: 'go_to', args: { target: 'PlaceA' } }] } }], voice.verbs, this.arcFormat) : undefined;
-		// Arc text would write the `…` bare, as a name.
-		const say = !isFree(active, 'say') ? undefined : this.arcFormat === 'text' ? 'say("…")' : this.shownSteps([{ verb: 'say', args: { text: '…' } }], voice.verbs, this.arcFormat);
+		const say = !isFree(active, 'say') ? undefined : this.shownSteps([{ verb: 'say', args: { text: '…' } }], voice.verbs, this.arcFormat);
 		const beside = BESIDE_VERBS.filter((verb) => isFree(active, verb));
 		return { steps: programFiles([file]), keep: this.shownSteps([{ verb: PASS_VERB, args: {} }], voice.verbs, this.arcFormat), ...say ? { say } : {}, beside, ...instead ? { instead } : {} };
 	}
@@ -1721,7 +1735,7 @@ export class Mind<TEntity = unknown> {
 	/** Steps as the model writes them, in its names. */
 	public shownSteps(arc:Arc, verbs:VerbRegistry, format:ArcFormat):string {
 		const named = mapArc(arc, verbs, namesOf(this.persona.names));
-		return format === 'text' ? formatArcBlocks(named, verbs) : arcJSONBlocks(named, verbs);
+		return ARC_FORMATS[format].isText ? formatArcBlocks(named, verbs) : arcJSONBlocks(named, verbs);
 	}
 
 	private async tactical(chat:ModelChat, rethink = false):Promise<Arc | undefined> {
@@ -1767,7 +1781,7 @@ export class Mind<TEntity = unknown> {
 		const verbs = this.owner.activeVerbs();
 		const format = this.arcFormat;
 		let reply = this.replyFormat(verbs, format);
-		// What a thought may look up; under a schema the model calls it in its reply, so none are sent as native tools.
+		// What a thought may look up; under a grammar or a schema the model calls it in its reply, so none are sent as native tools.
 		const offered = this.setting('toolRounds') > 0 ? this.toolDefs() : [];
 		const tools = reply ? [] : offered;
 		const toolNames = offered.map((t) => t.name);
@@ -1928,7 +1942,7 @@ export class Mind<TEntity = unknown> {
 			repairsLeft -= 1;
 			this._repairs += 1;
 			sentBack = true;
-			const lines = failed.map((part) => ({ label: partLabel(part), reason: part.reason, line: format === 'text' ? failedPart(reply, part.at) : '' }));
+			const lines = failed.map((part) => ({ label: partLabel(part), reason: part.reason, line: ARC_FORMATS[format].isText ? failedPart(reply, part.at) : '' }));
 			retry(partsText(failed), this.shownSteps(kept, verbs, format), partRepairHint(lines, verbs, format, fed.length > 0));
 		};
 		let warnedRepeat = freshInput;
@@ -1944,7 +1958,7 @@ export class Mind<TEntity = unknown> {
 			this._repairs += 1;
 			// The bad reply itself is left out: a small model shown its own broken reply writes it again, word for word.
 			const called = res.toolCalls.map((call) => call.name);
-			const line = format === 'text' ? faultLine(res.content, err instanceof ArcError ? err.at : undefined) : '';
+			const line = ARC_FORMATS[format].isText ? faultLine(res.content, err instanceof ArcError ? err.at : undefined) : '';
 			const hint = arcRepairHint(err.message, format, toolsLeft > 0 ? toolNames.filter((name) => !this._refused.has(name)) : [], this.owner.activeVerbs(), line, this.owner.voice.embodied);
 			retry(err.message, called.length > 0 ? `(tool call: ${called.join(', ')})` : undefined, hint);
 		};
@@ -2051,7 +2065,7 @@ export class Mind<TEntity = unknown> {
 					messages,
 					tools: allowTools ? live : undefined,
 					toolChoice: allowTools ? 'auto' : undefined,
-					responseFormat: reply,
+					...reply,
 					enableReasoning: (repairing && repairBudget <= 0) || askedForArc || answersCut ? false : failedTurn || this.thinksWith.reasoning,
 					reasoningBudget: repairing && repairBudget > 0 ? repairBudget : undefined,
 					reasoningWrapUpLine: this.setting('reasoningWrapUpLine'),
@@ -2126,7 +2140,7 @@ export class Mind<TEntity = unknown> {
 			// A tool written where the Arc goes, or in a thought that never got to the Arc, is the call the model meant: run
 			// it, or drop it from an Arc beside it.
 			const fromReasoning = !res.content && res.reasoning ? writtenToolCalls(res.reasoning, toolFirstArgs(tools)) : undefined;
-			const written = format === 'text' && res.content ? writtenToolCalls(res.content, toolFirstArgs(tools)) : fromReasoning;
+			const written = format === ArcFormat.Unconstrained && res.content ? writtenToolCalls(res.content, toolFirstArgs(tools)) : fromReasoning;
 			if (written && written.calls.length > 0 && (!written.rest || fromReasoning)) {
 				if (!allowTools) {
 					repair(new ArcError(`no lookups left: write the Arc without ${uniq(written.calls.map((call) => call.name)).join(', ')}`), res);
@@ -2136,8 +2150,8 @@ export class Mind<TEntity = unknown> {
 				retry(undefined, res.content, writtenToolsHint(answers.map((answer, i) => toolAnswer(written.calls[i].name, answer)), format, last));
 				continue;
 			}
-			// A tool called in the reply's own JSON: look it up and answer with what it says. A tool this mind lacks, or one past the cap, is a repair.
-			const called = format === 'text' || !res.content ? undefined : jsonToolCall(res.content);
+			// A tool called by the reply itself: look it up and answer with what it says. A tool this mind lacks, or one past the cap, is a repair.
+			const called = !res.content ? undefined : format === ArcFormat.ArcJSON ? jsonToolCall(res.content) : format === ArcFormat.ArcText ? textToolCall(res.content, toolFirstArgs(offered)) : undefined;
 			if (called) {
 				if (!toolNames.includes(called.name) || toolsLeft <= 0) {
 					repair(new ArcError(toolNames.includes(called.name) ? `no lookups left: ${called.name} was your last` : `${called.name} is not a tool you have`), res);
@@ -2326,12 +2340,16 @@ export class Mind<TEntity = unknown> {
 		};
 	}
 
-	/** The schema the server must follow under `schema`; otherwise none, and the reply is parsed as written. */
-	private replyFormat(verbs:VerbRegistry, format:ArcFormat):JsonSchemaResponseFormat | undefined {
+	/** What holds a reply in `format`: the reply grammar, or the reply schema; none for {@link ArcFormat.Unconstrained}, and the reply is read as written. */
+	private replyFormat(verbs:VerbRegistry, format:ArcFormat):Pick<ChatRequest, 'responseFormat' | 'grammar'> | undefined {
 		const appends = this.setting('offerAppendedCommands') ? verbs.nested() : verbs.nested().withoutArg('command', 'append');
 		// Only a runner that sets others' identities is offered set_identity(who): its own verbs say so.
 		const catalog = verbs.get('set_identity')?.args.who ? appends : appends.withoutArg('set_identity', 'who');
-		return format === 'schema' ? { name: 'reply', schema: replySchema(catalog, this.replyTools(), this.setting('explicitThinkAllowedInside'), { min: this.setting('minChoices'), max: this._deps.maxChoices?.() }), strict: true } : undefined;
+		const choices = { min: this.setting('minChoices'), max: this._deps.maxChoices?.() };
+		if (format === ArcFormat.ArcText) {
+			return { grammar: replyGrammar(catalog, this.replyTools(), this.setting('explicitThinkAllowedInside'), choices) };
+		}
+		return format === ArcFormat.ArcJSON ? { responseFormat: { name: 'reply', schema: replySchema(catalog, this.replyTools(), this.setting('explicitThinkAllowedInside'), choices), strict: true } } : undefined;
 	}
 
 	/** Waiting while the units it leads work: supervising, neither talking in circles nor stuck. */

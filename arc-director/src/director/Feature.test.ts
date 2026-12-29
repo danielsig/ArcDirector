@@ -13,6 +13,7 @@ import { Channel } from '../arc/Channel.js';
 import type { Step } from '../arc/arc-types.js';
 import type { Rejected } from '../arc/compile.js';
 import type { Mind } from '../mind/mind.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 type Body = { id:string };
 
@@ -171,7 +172,7 @@ describe('Feature', () => {
 		}
 		const judge = new Judge();
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake({ chat: () => ({ content: 'mark("a") ; quest("bad") && mark("b") ; quest("good")', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock()
 				.add('mark', { channels: Channel.None, args: { text: 'string' }, handler: (call) => {
@@ -209,7 +210,7 @@ describe('Feature', () => {
 			}
 		}
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake({ chat: () => ({ content: 'quest("Hunt") ; mark("Hunt") ; mark("else")', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock()
 				.add('mark', { channels: Channel.None, args: { text: 'string' }, handler: (call) => {

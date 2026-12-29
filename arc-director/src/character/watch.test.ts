@@ -23,7 +23,7 @@ function restore<TEntity>(of:Character<TEntity>, json:CharacterJSON, deps:Omit<S
 	return soloCharacter<TEntity>({ ...deps, id: of.id }, json);
 }
 import type { Watches } from './character-types.js';
-import type { ArcFormat } from '../mind/mind-types.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 /** Every stock verb: registered, and in the kit. */
 function stockVerbs():{ verbs:VerbRegistry; kit:{ verbs:readonly string[] } } {
@@ -273,13 +273,13 @@ describe('agent watches', () => {
 				toolCalls: [],
 			};
 		});
-		// Native tool calls, as a model asked for plain JSON makes them.
-		const a = agentOf({ provider, catalog: () => cat, toolRounds: 1, arcFormat: 'json' });
+		// Native tool calls, as a model whose Arc text nothing holds makes them.
+		const a = agentOf({ provider, catalog: () => cat, toolRounds: 1, arcFormat: ArcFormat.Unconstrained });
 		const arc = await a.mind!.tick(1);
 		assert.ok(arc);
 		assert.equal(observed, true);
 		observed = false;
-		const b = agentOf({ provider, catalog: () => cat, toolRounds: 0, arcFormat: 'json' });
+		const b = agentOf({ provider, catalog: () => cat, toolRounds: 0, arcFormat: ArcFormat.Unconstrained });
 		await b.mind!.tick(2);
 		assert.equal(observed, false);
 	});

@@ -5,6 +5,7 @@ import '../director/shortcuts.js';
 import type { HostWorld, Vec } from './world-types.js';
 import { Axes } from './axes.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 describe('OffersFeature', () => {
 	it('takes a standing offer in whole lots, and a directed one only whole', () => {
@@ -83,7 +84,7 @@ describe('OffersFeature', () => {
 		const points:{ [name:string]:Vec } = { Ann: [0, 0], Baker: [5, 0], Far: [30, 0] };
 		const world:HostWorld<string> = { ...OPEN_WORLD, find: (id) => (points[id] ? id : undefined), geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[id] }) } };
 		const director = await new ArcDirector<string>()
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['offer', 'wait'] })

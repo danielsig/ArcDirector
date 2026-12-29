@@ -12,11 +12,12 @@ import { replySchema } from '../arc/schema.js';
 import { validateArc } from '../arc/validate.js';
 import { idleScenario, playScenario, type Scenario } from './play.js';
 import type { SceneSpot } from './scene-world.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 /** A model on its own server, writing Arc text; it can see, so `see_map` is offered. `chat` answers each request. */
 function model(chat:(req:ChatRequest)=>string):(director:ArcDirector<string>)=>unknown {
 	return (director) => director
-		.withMind({ arcFormat: 'text' })
+		.withMind({ arcFormat: ArcFormat.Unconstrained })
 		.addFake({ chat: (req) => ({ content: chat(req), toolCalls: [] }), vision: true, models: { main: { id: 'fake' } } });
 }
 

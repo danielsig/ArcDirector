@@ -4,6 +4,7 @@ import { ArcDirector } from '../director/ArcDirector.js';
 import '../director/shortcuts.js';
 import type { ChatRequest } from '../inference/provider.js';
 import { Axes } from '../world/axes.js';
+import { ArcFormat } from './mind-types.js';
 
 type Body = { id:string; point:[number, number] };
 
@@ -19,7 +20,7 @@ describe('SvgPerceptionFeature', () => {
 	it('injects host-rendered SVG into a character prompt and records the last view', async () => {
 		const asked:ChatRequest[] = [];
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
+			.withMind({ arcFormat: ArcFormat.Unconstrained, rethinkingThreshold: 0 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat: (req) => {
 				asked.push(req);
@@ -52,7 +53,7 @@ describe('SvgPerceptionFeature', () => {
 	it('respects isInPrompt scoping and survives render errors without aborting a thought', async () => {
 		const asked:ChatRequest[] = [];
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
+			.withMind({ arcFormat: ArcFormat.Unconstrained, rethinkingThreshold: 0 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat: (req) => {
 				asked.push(req);
@@ -84,7 +85,7 @@ describe('SvgPerceptionFeature', () => {
 			Anvil: { id: 'Anvil', point: [4, 2] },
 		};
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
+			.withMind({ arcFormat: ArcFormat.Unconstrained, rethinkingThreshold: 0 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat: (req) => {
 				asked.push(req);
@@ -113,7 +114,7 @@ describe('SvgPerceptionFeature', () => {
 	it('registers an opt-in on-demand tool when tool is configured', async () => {
 		const asked:ChatRequest[] = [];
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
+			.withMind({ arcFormat: ArcFormat.Unconstrained, rethinkingThreshold: 0 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat: (req) => {
 				asked.push(req);

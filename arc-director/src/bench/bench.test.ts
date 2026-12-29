@@ -18,6 +18,7 @@ import { GAMEMASTER_BENCH } from './gamemaster-cases.js';
 import { everydayMemories } from './memories.js';
 import { runBench, type BenchLevel, type BenchOutcome, type Timer } from './bench-score.js';
 import { compact, mapValues, range, uniq } from '../utils/collections.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 /** Both lists of arc cases: a character's, and a gamemaster's. */
 const ALL_ARC_CASES:readonly ArcCase[] = [...ARC_BENCH, ...GAMEMASTER_BENCH];
@@ -28,7 +29,7 @@ const OTHER_SEED = 7;
 /** A model on its own server, writing Arc text; it can see, so `see_map` is offered. `chat` answers each request. */
 function model(chat:(req:ChatRequest)=>string | Promise<string>, spec:{ maxParallel?:number } = {}):(director:ArcDirector<string>)=>unknown {
 	return (director) => director
-		.withMind({ arcFormat: 'text' })
+		.withMind({ arcFormat: ArcFormat.Unconstrained })
 		.addFake({ chat: async (req) => ({ content: await chat(req), toolCalls: [] }), vision: true, models: { main: { id: 'fake', ...spec } } });
 }
 
@@ -601,7 +602,7 @@ describe('arc bench play', () => {
 		const play = sceneOf('Leocadia');
 		let lines = 0;
 		const streaming = (director:ArcDirector<string>):unknown => director
-			.withMind({ arcFormat: 'text', repairRetries: 1 })
+			.withMind({ arcFormat: ArcFormat.Unconstrained, repairRetries: 1 })
 			.addFake({ chat: (req) => {
 				const own = req.thread === 'LeocadiaSquad' ? [play.solution].flat()[0] : `go_to(Stranger) ; say(text="Line ${++lines}", to=Stranger)`;
 				const content = req.thread ? own : 'OK';
@@ -678,7 +679,7 @@ describe('arc bench play', () => {
 	it('answers a look-ahead call from where the case stands', async () => {
 		let answer = '';
 		await playArcCase(changed('Fenwyn', { thoughts: 1 }), (director) => director
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake({ chat: (req) => {
 				const tool = req.messages.find((m) => m.role === 'tool');
 				if (!tool) {
@@ -762,7 +763,7 @@ describe('benchArcs', () => {
 		const host = (director:ArcDirector<string>):unknown => {
 			playing = director;
 			return director
-				.withMind({ arcFormat: 'json', repairRetries: 5, minChoices: 3 })
+				.withMind({ arcFormat: ArcFormat.Unconstrained, repairRetries: 5, minChoices: 3 })
 				.addFake({ chat: (req) => {
 					const set = playing?.mindDefaults;
 					if (req.thread && set) {
@@ -772,8 +773,8 @@ describe('benchArcs', () => {
 				}, models: { main: { id: 'fake' } } });
 		};
 		await benchArcs(host, [arcCase('Vashti')]);
-		await benchArcs(host, [arcCase('Vashti')], { quick: true, arcFormat: 'json' });
-		assert.deepEqual(uniq(seen), ['2 text 3', '1 json 3']);
+		await benchArcs(host, [arcCase('Vashti')], { quick: true, arcFormat: ArcFormat.ArcJSON });
+		assert.deepEqual(uniq(seen), ['2 arcText 3', '1 arcJSON 3']);
 	});
 
 	it('halves a success\'s worth for each repair the case\'s thoughts needed, and keeps the mean repairs and the format', async () => {
@@ -785,13 +786,15 @@ describe('benchArcs', () => {
 		const once = await benchArcs(winsAfter(1), [arcCase('Vashti')]);
 		assert.deepEqual([clean.total.mean, clean.repairs, clean.total.right], [1, 0, 1]);
 		assert.deepEqual([once.total.mean, once.repairs, once.total.right], [0.5, 1, 1], 'reached, at half its worth');
-		assert.equal(once.arcFormat, 'text', 'Arc text unless asked for another');
+		assert.equal(once.arcFormat, ArcFormat.ArcJSON, 'Arc text unless asked for another, held as Arc JSON on a server that takes no grammar');
+		const held = await benchArcs((director) => director.addFake({ chat: () => ({ content: 'wait(seconds=1)', toolCalls: [] }), takesGrammar: true, models: { main: { id: 'fake' } } }), [arcCase('Vashti')]);
+		assert.equal(held.arcFormat, ArcFormat.ArcText, 'held to the grammar where the server takes one');
 	});
 
 	it('fails a case, neither reached nor harmful, when a thought reasons past the think cap, and records the cap', async () => {
 		const solution = [arcCase('Vashti').scene(new CaseDraw('Vashti', 0, 0)).solution].flat()[0];
 		const reasons = (words:number) => (director:ArcDirector<string>):unknown => director
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake({ chat: (req) => {
 				const reasoning = 'hmm '.repeat(words);
 				req.onDelta?.({ reasoning });
@@ -808,12 +811,12 @@ describe('benchArcs', () => {
 
 	it('records how the model sampled, and the seed its cases were drawn at', async () => {
 		const gemma = await benchArcs((director) => director
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake({ chat: () => ({ content: 'wait(seconds=1)', toolCalls: [] }), models: { main: { id: 'google/gemma-4-e4b' } } }), [arcCase('Vashti')], { seed: 4 });
 		assert.deepEqual(gemma.sampling, { temperature: 1, topP: 0.95, topK: 64 });
 		assert.equal(gemma.seed, 4);
 		const own = await benchArcs((director) => director
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake({ chat: () => ({ content: 'wait(seconds=1)', toolCalls: [] }), models: { main: { id: 'google/gemma-4-e4b', sampling: { temperature: 0.3 } } } }), [arcCase('Vashti')]);
 		assert.deepEqual(own.sampling, { temperature: 0.3, topP: 0.95, topK: 64 }, "its own setting over its makers' others");
 	});
@@ -822,7 +825,7 @@ describe('benchArcs', () => {
 		const logged:string[] = [];
 		await benchArcs((director, played) => {
 			director
-				.withMind({ arcFormat: 'text' })
+				.withMind({ arcFormat: ArcFormat.Unconstrained })
 				.addFake({ chat: () => ({ content: 'wait(seconds=1)', toolCalls: [] }), models: { main: { id: 'fake' } } });
 			director.onLog((entry) => logged.push(played ? `${played.me} ${played.run} ${played.seed} · ${entry.name}` : `load · ${entry.name}`));
 		}, [arcCase('Vashti')], { repeats: 2, seed: 7 });

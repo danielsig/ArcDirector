@@ -749,6 +749,7 @@ export class Runners<TEntity> {
 					reasoning: live?.reasoning ?? false,
 					promptStyle: live?.prompt ?? 'full',
 					jsonOnly: trainedOnArcDirector(live?.id ?? ''),
+					takesGrammar: live?.takesGrammar() ?? false,
 				};
 			},
 			defaults: director.mindDefaults,

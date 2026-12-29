@@ -7,6 +7,6 @@ export { runBench, ThinkCapError, type BenchLevel, type BenchOpts, type BenchOut
 export type { Draw } from './Draw.js';
 export { everydayMemories } from './memories.js';
 export { benchSystemOne, DECISION_BENCH, DECISION_BENCH_VERSION, type DecisionCase, type DecisionScene } from './decision.js';
-export { baselineArc, BASELINES, BENCH_REPAIRS, benchArcs, playArcCase, ARC_BENCH_VERSION, QUICK_REPAIRS, type ArcCase, type ArcPlay, type ArcScene, type ArcTwin, type Baseline, type CaseRun } from './arc.js';
+export { ARC_FORMAT_WORDS, baselineArc, BASELINES, BENCH_REPAIRS, benchArcs, playArcCase, ARC_BENCH_VERSION, QUICK_REPAIRS, type ArcCase, type ArcPlay, type ArcScene, type ArcTwin, type Baseline, type CaseRun } from './arc.js';
 export { ARC_BENCH } from './cases.js';
 export { GAMEMASTER_BENCH, GAMEMASTER_BENCH_VERSION } from './gamemaster-cases.js';

@@ -38,10 +38,10 @@ export function soloCharacter<TEntity>(opts:SoloOptions<TEntity>, json?:Characte
 	}
 	const mind = json?.mind ? Mind.fromJSON<TEntity>(json.mind) : new Mind<TEntity>();
 	fields.setMind(mind);
-	const { provider, modelID = '', vision = isVisionModel(modelID), contextTokens, reasoning = true, promptStyle = 'full', jsonOnly = false } = opts;
+	const { provider, modelID = '', vision = isVisionModel(modelID), contextTokens, reasoning = true, promptStyle = 'full', jsonOnly = false, takesGrammar = false } = opts;
 	const slots = new ModelSlots(Infinity, 0);
 	const { run, idleWhile } = slots.on(provider, modelID);
-	const model:MindModel = { run, idleWhile, vision, contextTokens, tokens: slots.tokens, reasoning, promptStyle, jsonOnly };
+	const model:MindModel = { run, idleWhile, vision, contextTokens, tokens: slots.tokens, reasoning, promptStyle, jsonOnly, takesGrammar };
 	const tools = { ...mindTools<TEntity>(), ...talk && { earshot: talk.tool }, ...opts.tools };
 	internalsOf(mind).attach(character, { ...opts, tools, senses: { ...opts.senses, ...talk && { earshot: talk.earshot } }, features: [...opts.features ?? [], ...talk ? [talk] : []], thinksWith: () => model, defaults: { minThoughtInterval: 30, ...opts } });
 	if (talk) {

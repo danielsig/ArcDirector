@@ -23,6 +23,7 @@ import type { ArcRunner } from '../character/arc-runner.js';
 import type { Dial } from './DialsFeature.js';
 import type { WorldbuildingJSON } from './WorldbuildingFeature.js';
 import { round } from '../utils/numbers.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 /** `world`, finding each of `ids` too: one of the director's that stands nowhere in it has a body all the same. */
 function alsoFinding(world:SceneWorld, ...ids:string[]):SceneWorld {
@@ -59,7 +60,7 @@ async function meadow(save?:DirectorJSON, options:{ kinds?:{ [name:string]:Thing
 		Object.assign(craft, { getFormations: () => options.formations });
 	}
 	const director = await new ArcDirector<string>()
-		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
+		.withMind({ arcFormat: ArcFormat.Unconstrained, rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake({ chat: options.chat ?? (async () => ({ content: 'wait()', toolCalls: [] })) })
 		.withVerbs((v) => v.addStock().addStockGamemaster())
@@ -762,7 +763,7 @@ describe('WorldbuildingFeature', () => {
 		director.onThought((event) => event.kind === 'command' && given.push(`${event.to.join('+')}: ${event.text}`));
 		const made = await run('let guards = spawn(Guard, count=3, from=Well) ; command(who=guards, arc=say("All")) ; command(who=guards[1], arc=say("Second")) ; let bram = spawn(Guard, as=Bram, from=Well) ; command(who=bram, arc=say("Bram"))');
 		assert.equal(made.status, 'ok', reason(made));
-		assert.deepEqual(given, ['Guard1+Guard2+Guard3: say(All)', 'Guard2: say(Second)', 'Bram: say(Bram)']);
+		assert.deepEqual(given, ['Guard1+Guard2+Guard3: say("All")', 'Guard2: say("Second")', 'Bram: say("Bram")']);
 		assert.match(reason(await run('let guards = spawn(Guard, count=2, from=Well) ; command(who=guards[2], arc=say("No"))')), /there is no item 2: the list holds 2/);
 		assert.match(reason(await run('let guards = spawn(Guard, count=2, from=Well) ; spawn(Bench, from=guards)')), /spawn takes one from, not a list/);
 		// A step that gives nothing back holds only whether it worked.
@@ -775,7 +776,7 @@ describe('WorldbuildingFeature', () => {
 		director.onThought((event) => event.kind === 'command' && given.push(`${event.to.join('+')}: ${event.text}`));
 		const made = await run('let bram = spawn(Guard, as=Bram, from=Well) ; let guards = spawn(Guard, count=2, from=Well) ; command(who=guards[0], arc=say("Hi", to=bram) ; say("You", to=guards[1]))');
 		assert.equal(made.status, 'ok', reason(made));
-		assert.deepEqual(given, ['Guard1: say(text=Hi, to=Bram) ; say(text=You, to=Guard2)']);
+		assert.deepEqual(given, ['Guard1: say(text="Hi", to=Bram) ; say(text="You", to=Guard2)']);
 		// A reader that knows the guards by other names is told those, never their IDs.
 		const names = director.gamemaster('Gamemaster')!.mind!.persona.names;
 		names.name('Guard3', 'Sergeant');

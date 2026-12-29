@@ -4,13 +4,14 @@ import { parseArcText } from '../arc/arc-parse.js';
 import { ArcDirector } from '../director/ArcDirector.js';
 import '../director/shortcuts.js';
 import { dummyEntity } from '../expr/natives.js';
+import { ArcFormat } from './mind-types.js';
 
 type Body = { id:string };
 
 /** A gamemaster with skills, and the Player who asks it things. */
 async function workshop(asked:string[], cutoff?:number):Promise<ArcDirector<Body>> {
 	return new ArcDirector<Body>()
-		.withMind({ arcFormat: 'text' })
+		.withMind({ arcFormat: ArcFormat.Unconstrained })
 		.addFake({ chat: (req) => {
 			asked.push(String(req.messages.at(-1)?.content));
 			return { content: 'wait()', toolCalls: [] };

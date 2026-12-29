@@ -268,7 +268,7 @@ The game is served at `http://localhost:5173/` (Vite default). There is no path 
 | `bench` | test | Opens a bench's panel, on the main menu or in a scene: `director` (ArcDirector Bench), `selector` (ArcSelector Bench) or `master` (ArcMaster Bench). While it is open, the panel writes its bar's settings below into the query, so the address bar links to what is on screen; closing it removes them all. A setting missing or unknown starts at its default. |
 | `seed` | test | With `bench`: the Seed, a whole number from 0. |
 | `temp` | test | With `bench`: the Temperature every model samples at, a number from 0 to 2; absent for each model's makers' own. Not on the ArcSelector Bench. |
-| `format` | test | With `bench`: the Arc format, `text` or `json` (JSON schema). Not on the ArcSelector Bench. |
+| `format` | test | With `bench`: the Arc format, `text` (ArcText, the default), `json` (ArcJSON) or `unconstrained`. Not on the ArcSelector Bench. |
 | `runs` | test | With `bench`: Runs per case, `1`, `2`, `3`, `5` or `10`. |
 | `think-cap` | test | With `bench`: the Think cap, `500`, `1000` or `none`. Not on the ArcSelector Bench. |
 | `quick` | test | With `bench`: `1` = Quick on, `0` = off. |
@@ -313,7 +313,7 @@ http://localhost:5173/?scene=dungeon&view=8,0,40,0
 http://localhost:5173/?scene=combat&view=32,0,11,0
 ```
 
-ArcDirector Bench on the main menu (seed 7, JSON format, no think cap, a quick check):
+ArcDirector Bench on the main menu (seed 7, ArcJSON format, no think cap, a quick check):
 
 ```
 http://localhost:5173/?bench=director&seed=7&format=json&runs=3&think-cap=none&quick=1

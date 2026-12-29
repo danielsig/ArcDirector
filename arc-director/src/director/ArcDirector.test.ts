@@ -38,7 +38,7 @@ import { ModelProvider, type ModelSpec } from './ModelProvider.js';
 import type { RegionSpec } from './RegionsFeature.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
 import { Axes } from '../world/axes.js';
-import type { ArcFormat, ThoughtEvent } from '../mind/mind-types.js';
+import { ArcFormat, type ThoughtEvent } from '../mind/mind-types.js';
 import type { Arc, ArcResult } from '../arc/arc-types.js';
 import { formatStep } from '../arc/arc-format.js';
 import { Character } from '../character/Character.js';
@@ -226,18 +226,22 @@ describe('ArcDirector', () => {
 		director.dispose();
 	});
 
-	it('keeps one Arc format, defaulting to schema, and moves live minds when it changes', async () => {
-		const build = (format?:ArcFormat):Promise<ArcDirector<Body>> => directorOf()
+	it('keeps one Arc format, defaulting to Arc text held to a grammar, Arc JSON where the server takes none, and moves live minds when it changes', async () => {
+		const build = (format?:ArcFormat, takesGrammar = false):Promise<ArcDirector<Body>> => directorOf()
+			.addFake({ chat: goToNamedInteractable(), takesGrammar })
 			.addCharacter('Guard', { mind: {}, identity: { role: 'guard' } })
 			.if(format, (d) => d.withMind({ arcFormat: format }))
 			.connect();
 		const plain = await build();
-		assert.deepEqual(plain.minds().map((mind) => mind.arcFormat), ['schema']);
+		assert.deepEqual(plain.minds().map((mind) => mind.arcFormat), [ArcFormat.ArcJSON]);
 		plain.dispose();
-		const director = await build('schema');
-		assert.deepEqual(director.minds().map((mind) => mind.arcFormat), ['schema']);
-		director.withMind({ arcFormat: 'text' });
-		assert.deepEqual(director.minds().map((mind) => mind.arcFormat), ['text']);
+		const held = await build(undefined, true);
+		assert.deepEqual(held.minds().map((mind) => mind.arcFormat), [ArcFormat.ArcText]);
+		held.dispose();
+		const director = await build(ArcFormat.ArcJSON, true);
+		assert.deepEqual(director.minds().map((mind) => mind.arcFormat), [ArcFormat.ArcJSON]);
+		director.withMind({ arcFormat: ArcFormat.Unconstrained });
+		assert.deepEqual(director.minds().map((mind) => mind.arcFormat), [ArcFormat.Unconstrained]);
 		director.dispose();
 	});
 
@@ -262,15 +266,15 @@ describe('ArcDirector', () => {
 
 	it('gives a model trained on its prompts (Skaldic) the compact prompt and JSON Arcs, whatever the host asks', async () => {
 		const director = await directorOf()
-			.addFake({ models: { main: { id: 'skaldic-gemma-4-e4b-v9', prompt: 'full' } } })
-			.withMind({ arcFormat: 'text' })
+			.addFake({ takesGrammar: true, models: { main: { id: 'skaldic-gemma-4-e4b-v9', prompt: 'full' } } })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addCharacter('Guard', { mind: {}, identity: { role: 'guard' } })
 			.connect();
 		const [mind] = director.minds();
 		assert.equal(mind.thinksWith.promptStyle, 'compact');
-		assert.equal(mind.arcFormat, 'schema');
-		director.withMind({ arcFormat: 'json' });
-		assert.equal(mind.arcFormat, 'json', 'JSON as asked: it writes that too');
+		assert.equal(mind.arcFormat, ArcFormat.ArcJSON);
+		director.withMind({ arcFormat: ArcFormat.ArcText });
+		assert.equal(mind.arcFormat, ArcFormat.ArcJSON, 'Arc text, on a server that takes a grammar too');
 		director.dispose();
 	});
 
@@ -283,7 +287,7 @@ describe('ArcDirector', () => {
 				sent.push({ who: req.thread ?? '', format: JSON.stringify(req.responseFormat) });
 				return { content: JSON.stringify({ steps: [{ verb: 'wait' }] }), toolCalls: [] };
 			}, models: { fake: { maxParallel: 2 } } })
-			.withMind({ rethinkInterval: 100, arcFormat: 'schema' })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.ArcJSON })
 			.withVerbs((v) => v.addStock())
 			.withTools((t) => t.add('sniff', { description: 'Smell the air.', parameters: { type: 'object', properties: { what: { type: 'string' } } }, handler: () => 'smoke' }))
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
@@ -314,7 +318,7 @@ describe('ArcDirector', () => {
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withIntervals({ think: Infinity })
 			.addFake({ chat: () => ({ content: asked++ === 0 ? JSON.stringify({ tool: 'sniff', what: 'air' }) : JSON.stringify({ steps: [{ verb: 'wait' }] }), toolCalls: [] }), models: { fake: { maxParallel: 2 } } })
-			.withMind({ rethinkInterval: 100, arcFormat: 'schema' })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.ArcJSON })
 			.withVerbs((v) => v.addStock())
 			.withTools((t) => t.add('sniff', { description: 'Smell the air.', parameters: { type: 'object', properties: { what: { type: 'string' } } }, handler: () => 'smoke' }))
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
@@ -358,7 +362,7 @@ describe('ArcDirector', () => {
 					}
 					return { content: 'wait(5)', toolCalls: [] };
 				}, models: { fake: { maxParallel: 1 } } })
-				.withMind({ rethinkInterval: 100, arcFormat: 'text', toolRounds: opts.rounds ?? 1 })
+				.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained, toolRounds: opts.rounds ?? 1 })
 				.withVerbs((v) => v.addStock())
 				.withTools((t) => t.add('sniff', { description: 'Smell the air.', parameters: { type: 'object', properties: { what: { type: 'string' } } }, isKeptWhole: opts.isKeptWhole, handler: () => 'smoke' }))
 				.onVerb((call) => ({ status: 'ok', verb: call.verb }))
@@ -415,7 +419,7 @@ describe('ArcDirector', () => {
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withIntervals({ think: Infinity })
 			.addFake({ chat: () => ({ content: 'wait()', toolCalls: [] }), models: { fake: { maxParallel: 2 } } })
-			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained })
 			.withVerbs((v) => v.addStock())
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 			.onThought((event) => events.push(event))
@@ -438,7 +442,7 @@ describe('ArcDirector', () => {
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withIntervals({ think: Infinity })
 			.addFake({ chat: () => ({ content: 'wait()', toolCalls: [] }), models: { fake: { maxParallel: 2 } } })
-			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained })
 			.withVerbs((v) => v.addStock())
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 			.onLog((entry) => logs.push(entry.message))
@@ -487,7 +491,7 @@ describe('ArcDirector', () => {
 				.withPriorityMindQueue({ processInterval: 0 })
 				.withIntervals({ think: Infinity })
 				.addFake({ chat: () => ({ content: replies.shift() ?? 'nope()', toolCalls: [] }), models: { fake: { maxParallel: 2 } } })
-				.withMind({ rethinkInterval: 100, arcFormat: 'text', repairRetries: retries })
+				.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained, repairRetries: retries })
 				.withVerbs((v) => v.addStock())
 				.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 				.onThought((event) => events.push(event))
@@ -837,7 +841,7 @@ describe('ArcDirector', () => {
 				chats += 1;
 				return { content: 'wait()', toolCalls: [] };
 			}, models: { fake: { maxParallel: 1 } } })
-			.withMind({ rethinkInterval: 0.1, arcFormat: 'text' })
+			.withMind({ rethinkInterval: 0.1, arcFormat: ArcFormat.Unconstrained })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: [...STOCK_VERBS] })
 			.onVerb((call) => {
@@ -871,7 +875,7 @@ describe('ArcDirector', () => {
 		const targets:unknown[] = [];
 		const director = await new ArcDirector<Body>()
 			.addFake({ chat: () => ({ content: 'wait()', toolCalls: [] }), models: { fake: { maxParallel: 1 } } })
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: [...STOCK_VERBS] })
 			.onVerb((call) => {
@@ -900,7 +904,7 @@ describe('ArcDirector', () => {
 					chats += 1;
 					return { content: line, toolCalls: [] };
 				}, models: { fake: { maxParallel: 1 } } })
-				.withMind({ rethinkInterval: 100, arcFormat: 'text' })
+				.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained })
 				.withVerbs((v) => v.addStock())
 				.withDefaultKit({ verbs: [...STOCK_VERBS, 'offer'] })
 				.onVerb((call) => ({ status: 'ok', verb: call.verb }))
@@ -931,7 +935,7 @@ describe('ArcDirector', () => {
 				users.push(user);
 				return { content: user.includes('did not run: ') ? 'wait()' : 'say(text=Hi)\nwait(5m)', toolCalls: [] };
 			}, models: { fake: { maxParallel: 1 } } })
-			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: [...STOCK_VERBS] })
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
@@ -974,7 +978,7 @@ describe('ArcDirector', () => {
 				}
 				return { content: pieces.join(''), toolCalls: [] };
 			}, models: { fake: { maxParallel: 1 } } })
-			.withMind({ rethinkInterval: 100, arcFormat: 'text', repairRetries: 1 })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained, repairRetries: 1 })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: [...STOCK_VERBS] })
 			.onVerb((call) => {
@@ -1022,7 +1026,7 @@ describe('ArcDirector', () => {
 				}
 				return { content: 'go_to(EastGate) ; say(text=Unseen)\nsay(text=More)\nsay(text=Done)', toolCalls: [] };
 			}, models: { fake: { maxParallel: 1 } } })
-			.withMind({ rethinkInterval: 100, arcFormat: 'text', repairRetries: 1 })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained, repairRetries: 1 })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: [...STOCK_VERBS] })
 			.onVerb((call) => {
@@ -1066,7 +1070,7 @@ describe('ArcDirector', () => {
 				}
 				return { content: pieces.join(''), toolCalls: [] };
 			}, models: { fake: { maxParallel: 1 } } })
-			.withMind({ rethinkInterval: 100, arcFormat: 'text', repairRetries: 2 })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained, repairRetries: 2 })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: [...STOCK_VERBS] })
 			.onVerb((call) => (call.verb === 'go_to' ? { status: 'failed', verb: 'go_to', reason: 'no way there' } : { status: 'ok', verb: call.verb }))
@@ -1100,7 +1104,7 @@ describe('ArcDirector', () => {
 					reasoning.push(`${req.enableReasoning} ${req.reasoningBudget}`);
 					return { content: req.messages.length === 2 ? `say(text=Onward) ${isChainTakenBack ? '&&' : ';'} go_to(EastGate) && say(text=Here)` : 'say(text=Back)', toolCalls: [] };
 				}, models: { fake: { maxParallel: 1 } } })
-				.withMind({ rethinkInterval: 100, arcFormat: 'text', repairRetries: 1 })
+				.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained, repairRetries: 1 })
 				.withVerbs((v) => v.addStock())
 				.withDefaultKit({ verbs: [...STOCK_VERBS] })
 				.onVerb((call) => {
@@ -1150,7 +1154,7 @@ describe('ArcDirector', () => {
 					}
 					return { content: asked.length === 1 ? 'go_to(EastGate)' : 'wait(5)', toolCalls: [], promptTokens: opts.promptTokens, outputTokens: opts.promptTokens && (opts.outputTokens ?? 2) };
 				}, models: { fake: { maxParallel: 1, contextLength: opts.contextLength ?? 32768 } } })
-				.withMind({ rethinkInterval: 100, arcFormat: 'text' })
+				.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained })
 				.withVerbs((v) => v.addStock())
 				.withDefaultKit({ verbs: [...STOCK_VERBS] })
 				.onVerb((call) => {
@@ -1217,7 +1221,7 @@ describe('ArcDirector', () => {
 				asked.push(req);
 				return { content: asked.length === 1 ? 'go_to(EastGate)' : 'wait(5)', toolCalls: [] };
 			}, models: { fake: { maxParallel: 1 } } })
-			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: [...STOCK_VERBS] })
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
@@ -1266,7 +1270,7 @@ describe('ArcDirector', () => {
 				thoughts += String(req.messages.at(-1)?.content).startsWith('Same output again') ? 0 : 1;
 				return { content: 'say(text=Hi) to Guard', toolCalls: [] };
 			}, models: { fake: { maxParallel: 1 } } })
-			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: [...STOCK_VERBS] })
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
@@ -1292,7 +1296,7 @@ describe('ArcDirector', () => {
 				prompts.push(String(req.messages.at(-1)?.content));
 				return { content: 'nope(Guard)', toolCalls: [] };
 			}, models: { fake: { maxParallel: 1 } } })
-			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: [...STOCK_VERBS] })
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
@@ -1319,7 +1323,7 @@ describe('ArcDirector', () => {
 				thoughts++;
 				return { content: 'nope(Guard)', toolCalls: [] };
 			}, models: { fake: { maxParallel: 1 } } })
-			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: [...STOCK_VERBS] })
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
@@ -2923,7 +2927,7 @@ describe('withNames', () => {
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat: () => ({ content: 'go_to(Stranger2)', toolCalls: [] }) })
-			.withMind({ rethinkInterval: 0.01, arcFormat: 'text' })
+			.withMind({ rethinkInterval: 0.01, arcFormat: ArcFormat.Unconstrained })
 			.withVerbs((v) => v.addStock())
 			.onVerb((call) => {
 				calls.push(call);
@@ -2964,7 +2968,7 @@ describe('withNames', () => {
 				prompts.push(String(req.messages.at(-1)?.content ?? ''));
 				return { content: prompts.length === 1 ? law : 'wait(seconds=5)', toolCalls: [] };
 			}, models: { fake: { maxParallel: 1 } } })
-			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained })
 			.withVerbs((v) => v.addStock())
 			.withNames((observer, target) => (target.tags?.includes('enemy') ? 'EnemyWitch' : target.id))
 			.onVerb((call) => {
@@ -3007,7 +3011,7 @@ describe('withNames', () => {
 				: user.includes('nope() is not a watch function') ? 'law(watch=not(1 > 2), arc=examine(Ash), name=always)' : 'wait(seconds=5)';
 				return { content, toolCalls: [] };
 			}, models: { fake: { maxParallel: 1 } } })
-			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained })
 			.withVerbs((v) => v.addStock())
 			.onVerb((call) => {
 				if (call.verb === 'examine') {
@@ -3063,7 +3067,7 @@ describe('host verbs', () => {
 				content: 'go_to(others.filter("enemy")) ; wait(seconds=2) ; examine(Brune)',
 				toolCalls: [],
 			}), models: { fake: { maxParallel: 1 } } })
-			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained })
 			.withVerbs((v) => v.addStock())
 			.withVerbs((v) => v.add('go_to', {
 				handler: ({ args }) => {
@@ -3094,7 +3098,7 @@ describe('host verbs', () => {
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withIntervals({ watch: 0, think: 0 })
 			.addFake({ chat: () => ({ content: 'wander(until=isNear(me, Shroom, 1))', toolCalls: [] }), models: { fake: { maxParallel: 1 } } })
-			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained })
 			.withVerbs((v) => v.addStock())
 			.withVerbs((v) => v.add('wander', {
 				handler: (call) => {
@@ -3223,7 +3227,7 @@ describe('choose', () => {
 	it('adds a game\'s own rules to every mind\'s system prompt, after the library\'s', async () => {
 		const systems:string[] = [];
 		const director = await new ArcDirector<{ id:string }>()
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake({ chat: async (req) => {
 				systems.push(String(req.messages[0]?.content ?? ''));
 				return { content: 'wait()', toolCalls: [] };

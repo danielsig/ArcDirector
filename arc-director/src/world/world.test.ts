@@ -28,6 +28,7 @@ import { TalkFeature } from '../mind/TalkFeature.js';
 import { WorldVerbsFeature } from './WorldVerbsFeature.js';
 import { internalsOf } from '../internals.js';
 import { range, sum } from '../utils/collections.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 function flush():Promise<void> {
 	return new Promise((resolve) => {
@@ -249,7 +250,7 @@ async function run(
 			sent = true;
 			return { content, toolCalls: [] };
 		}, models: { fake: { maxParallel: 1 } } })
-		.withMind({ rethinkInterval: 1000, arcFormat: 'text' })
+		.withMind({ rethinkInterval: 1000, arcFormat: ArcFormat.Unconstrained })
 		.withVerbs((v) => v.addStock()
 			.addStockCollective())
 		.withWorld({

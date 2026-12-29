@@ -1,9 +1,10 @@
 /**
  * Menu / testing settings. One JSON blob. World saves and per-scene pose stay elsewhere.
  *
- * Do not import from other files. This module is pulled in widely and must stay
- * dependency-free so it cannot form import cycles.
+ * Import nothing of the game's own: this module is pulled in widely, so it cannot form import cycles. The library's
+ * words it stores (`ArcFormat`) are the library's own.
  */
+import { ArcFormat } from 'arc-director';
 
 /** A model setting left to LM Studio: its saved settings, or whatever is loaded already. */
 export const AUTO = 0;
@@ -83,10 +84,6 @@ export const SHADOW_QUALITIES = ['auto', 'off', 'simple', 'low', 'high'] as cons
 export type ShadowQuality = (typeof SHADOW_QUALITIES)[number];
 /** A quality the renderer runs: anything but `auto`. */
 export type ShadowTier = Exclude<ShadowQuality, 'auto'>;
-
-/** How NPC minds write an Arc (the library's `ArcFormat`): Arc text, Arc JSON, or JSON the server must follow. */
-export const ARC_FORMATS = ['text', 'json', 'schema'] as const;
-export type ArcFormatPref = (typeof ARC_FORMATS)[number];
 
 /** A volume slider's curve: silence at the bottom, `middle` halfway, `max` at the top. */
 export interface VolumeSlider {
@@ -174,7 +171,8 @@ const DEFAULT = {
 	reasoningEffort: '' as ReasoningPref,
 	/** How freely NPCs pick each word: 0 always the likeliest, 2 wild. */
 	temperature: 1 as number,
-	arcFormat: 'schema' as ArcFormatPref,
+	/** How NPC minds write an Arc. */
+	arcFormat: ArcFormat.ArcText as ArcFormat,
 	systemOne: 'local' as SystemOneKind,
 	/** The local System One's model id: a chat model scored, or a decision model. Empty: the main model. */
 	decisionModel: '',
@@ -238,7 +236,7 @@ const FIELDS:{ [K in keyof Prefs]:(v:unknown, fallback:Prefs[K])=>Prefs[K] } = {
 	reasoningBudget: (v, fallback) => REASONING_BUDGETS.find((budget) => budget === v) ?? fallback,
 	reasoningEffort: (v, fallback) => REASONING_PREFS.find((effort) => effort === v) ?? fallback,
 	temperature: (v, fallback) => (Number.isFinite(Number(v)) ? Math.min(2, Math.max(0, Math.round(Number(v) * 20) / 20)) : fallback),
-	arcFormat: (v, fallback) => ARC_FORMATS.find((format) => format === v) ?? fallback,
+	arcFormat: (v, fallback) => Object.values(ArcFormat).find((format) => format === v) ?? fallback,
 	systemOne: (v, fallback) => SYSTEM_ONE_KINDS.find((kind) => kind === v) ?? fallback,
 	decisionModel: str,
 	hears: (v, fallback) => SPEECH_SOURCES.find((source) => source === v) ?? (isCustomServerID(v) ? v : fallback),

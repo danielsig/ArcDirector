@@ -170,7 +170,7 @@ class Parser {
 			throw new ExprError('expected verb');
 		}
 		if (t.kind === 'ident') {
-			throw new ExprError(`${t.raw} is outside the parentheses. Put every argument inside its verb's parentheses, as in say(text=Hi, to=Name)`);
+			throw new ExprError(`${t.raw} is outside the parentheses. Put every argument inside its verb's parentheses, as in say(text="Hi", to=Name)`);
 		}
 		throw new ExprError(`unexpected ${t.raw || t.kind}`);
 	}
@@ -701,7 +701,16 @@ class Parser {
 		const t = this.peek();
 		if (t.kind === 'str' && this._src[t.i] === '"') {
 			this.eat();
-			return this.node({ type: 'lit', value: { kind: 'string', value: t.raw }, from: t.i, to: t.end });
+			// `"I have " + n + " pelts"` is the text with a hole for each value joined on: `I have {n} pelts`.
+			let text = t.raw;
+			let to = t.end;
+			while (this.peek().kind === 'plus') {
+				this.eat();
+				const part = this.binary(PLUS_LEVEL + 1);
+				text += part.type === 'lit' && part.value.kind === 'string' ? part.value.value : `{${this._src.slice(part.from, part.to)}}`;
+				to = part.to;
+			}
+			return this.node({ type: 'lit', value: { kind: 'string', value: text }, from: t.i, to });
 		}
 		let i = t.i;
 		let depth = 0;
@@ -863,6 +872,9 @@ const LEVELS:{ [t in TokKind]?:string }[] = [
 	{ plus: '+', minus: '-' },
 	{ star: '*', slash: '/', percent: '%' },
 ];
+
+/** Where `+` binds: what a line of prose joins values on with. */
+const PLUS_LEVEL = LEVELS.findIndex((level) => level.plus);
 
 /** Where `while` binds: tighter than `&&`, looser than a comparison. */
 const WHILE_LEVEL = LEVELS.findIndex((level) => level.while);

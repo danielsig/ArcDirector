@@ -29,7 +29,7 @@ import { MapFeature } from './MapFeature.js';
 import type { ShownAnswer } from './ShownAnswer.js';
 import { KnowledgeFeature } from './KnowledgeFeature.js';
 import { mindTools } from './mind.js';
-import type { MindEvent, Sense, ThoughtEvent, ToolSpec } from './mind-types.js';
+import { ARC_FORMATS, ArcFormat, type MindEvent, type Sense, type ThoughtEvent, type ToolSpec } from './mind-types.js';
 import { PriorityMindQueue } from '../think/queue.js';
 import { buildCatalog, dummyEntity, SampleCache } from '../expr/index.js';
 
@@ -221,8 +221,8 @@ describe('Agent', () => {
 			...stockVerbs(),
 			...perception(),
 			body: () => ({ paragraph: scene }),
-			// Native tool calls, as a model asked for plain JSON makes them.
-			arcFormat: 'json',
+			// Native tool calls, as a model whose Arc text nothing holds makes them.
+			arcFormat: ArcFormat.Unconstrained,
 			model: 'fake',
 		});
 		await agent.mind!.memory.remember('EastGate is the door in the east wall', ['gate', 'EastGate'], 0);
@@ -230,6 +230,91 @@ describe('Agent', () => {
 		assert.equal(sawRecall, true);
 		assert.equal(arc?.[0].verb, 'go_to');
 		assert.equal(arc?.[0].args.target, 'EastGate');
+	});
+
+	it('holds Arc text to the reply grammar where its server takes one, and reads a reply that is one tool call alone as that call', async () => {
+		const seen:ChatRequest[] = [];
+		const provider = new FakeProvider((req) => {
+			seen.push(req);
+			if (req.responseFormat?.name === 'lookup_facts') {
+				return { content: '{"text":"EastGate is the door in the east wall."}', toolCalls: [] };
+			}
+			return { content: seen.filter((one) => one.grammar).length > 1 ? 'go_to(EastGate)' : 'recall(query="gate")', toolCalls: [] };
+		}, (texts) => texts.map((t) => hashEmbed(t)));
+		const agent = soloCharacter<Body>({
+			id: 'Guard',
+			identity: { role: 'guard' },
+			goals: [{ text: 'Go to EastGate' }],
+			provider,
+			...stockVerbs(),
+			...perception(),
+			body: () => ({ paragraph: paragraph() }),
+			arcFormat: ArcFormat.ArcText,
+			takesGrammar: true,
+			model: 'fake',
+		});
+		await agent.mind!.memory.remember('EastGate is the door in the east wall', ['gate', 'EastGate'], 0);
+		const arc = await agent.mind!.tick(1);
+		assert.equal(agent.mind!.arcFormat, ArcFormat.ArcText);
+		assert.match(seen[0].grammar ?? '', /^reply ::= ws \(tool \| program\) ws\n/);
+		assert.match(seen[0].grammar ?? '', /\nt-recall ::= "recall\(" /);
+		assert.deepEqual([seen[0].responseFormat, seen[0].tools], [undefined, undefined], 'no schema, and no native tools beside a grammar');
+		assert.match(chatContentText(seen[0].messages[0].content), /Call one by replying recall\(query="…"\)\./);
+		const facts = seen.find((req) => req.responseFormat?.name === 'lookup_facts');
+		assert.match(chatContentText(facts?.messages.at(-1)?.content), /^recall: [^]*\nLook up something else, or reply with the steps\./, 'answered as a call, not as a tool written where the Arc goes');
+		assert.deepEqual([arc?.[0].verb, arc?.[0].args.target], ['go_to', 'EastGate']);
+	});
+
+	describe('holds every turn of a thought in Arc text to the reply grammar', () => {
+		/** The Arc requests of a thought whose replies are `replies` in turn; a lookup's facts are asked apart, with their schema. */
+		const arcRequests = async (replies:Omit<ChatResponse, 'toolCalls'>[]):Promise<ChatRequest[]> => {
+			const seen:ChatRequest[] = [];
+			const provider = new FakeProvider((req) => {
+				if (req.responseFormat) {
+					return { content: '{"text":"EastGate is the door in the east wall."}', toolCalls: [] };
+				}
+				seen.push(req);
+				return { ...replies[Math.min(seen.length, replies.length) - 1], toolCalls: [] };
+			}, (texts) => texts.map((t) => hashEmbed(t)));
+			const agent = soloCharacter<Body>({
+				id: 'Guard',
+				identity: { role: 'guard' },
+				goals: [{ text: 'Go to EastGate' }],
+				provider,
+				...stockVerbs(),
+				...perception(),
+				body: () => ({ paragraph: paragraph() }),
+				arcFormat: ArcFormat.ArcText,
+				takesGrammar: true,
+				repairRetries: 1,
+				model: 'fake',
+			});
+			const arc = await agent.mind!.tick(1);
+			assert.deepEqual([arc?.[0].verb, arc?.[0].args.target], ['go_to', 'EastGate']);
+			return seen;
+		};
+		const isHeld = (req:ChatRequest):boolean => /^reply ::= /.test(req.grammar ?? '');
+
+		it('after a tool called by the reply', async () => {
+			const seen = await arcRequests([{ content: 'recall(query="gate")' }, { content: 'go_to(EastGate)' }]);
+			assert.deepEqual(seen.map(isHeld), [true, true]);
+		});
+
+		it('on a repair', async () => {
+			const seen = await arcRequests([{ content: 'jump(EastGate)' }, { content: 'go_to(EastGate)' }]);
+			assert.deepEqual(seen.map(isHeld), [true, true]);
+		});
+
+		it('answering from reasoning cut short', async () => {
+			const seen = await arcRequests([{ content: '', reasoning: 'I should walk to the gate.', truncated: true }, { content: 'go_to(EastGate)' }]);
+			assert.deepEqual(seen.map(isHeld), [true, true]);
+			assert.equal(seen[1].enableReasoning, false);
+		});
+
+		it('asked for the Arc after a reply with none', async () => {
+			const seen = await arcRequests([{ content: '' }, { content: 'go_to(EastGate)' }]);
+			assert.deepEqual(seen.map(isHeld), [true, true]);
+		});
 	});
 
 	it('recalls a speech line only after it leaves the conversation', async () => {
@@ -457,7 +542,7 @@ describe('Agent', () => {
 			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			toolRounds: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			repairRetries: 1,
 		});
 		const arc = await agent.mind!.tick(1);
@@ -490,7 +575,7 @@ describe('Agent', () => {
 			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			toolRounds: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			repairRetries: 1,
 		});
 		await agent.mind!.tick(1);
@@ -520,7 +605,7 @@ describe('Agent', () => {
 			model: 'fake',
 			toolRounds: 0,
 			repairRetries: 2,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 		});
 		const arc = await agent.mind!.tick(1);
 		assert.equal(calls, 2);
@@ -547,7 +632,7 @@ describe('Agent', () => {
 			toolRounds: 2,
 			areLookupsKept: () => false,
 			repairRetries: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 		});
 		const arc = await agent.mind!.tick(1);
 		assert.match(lasts[1] ?? '', /Those were tools written as text; they ran anyway:\nrecall: /);
@@ -572,7 +657,7 @@ describe('Agent', () => {
 			areLookupsKept: () => false,
 			repairRetries: 2,
 			strategicInterval: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 		});
 		assert.equal((await agent.mind!.tick(1))?.[0].verb, 'go_to');
 		const last = seen.map((req) => req.last);
@@ -602,7 +687,7 @@ describe('Agent', () => {
 				toolRounds: 2,
 				areLookupsKept: () => false,
 				repairRetries: 0,
-				arcFormat: 'text',
+				arcFormat: ArcFormat.Unconstrained,
 			});
 			try {
 				return { lasts, arc: await agent.mind!.tick(1) };
@@ -648,7 +733,7 @@ describe('Agent', () => {
 			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 		});
 		agent.mind!.settings.thinkUnchanged = true;
 		const first = await agent.mind!.tick(1);
@@ -679,7 +764,7 @@ describe('Agent', () => {
 			minThoughtInterval: 0,
 			skipStrategic: true,
 			toolRounds: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			thoughtWatch: () => (event) => {
 				if (event.kind === 'end') {
 					ends.push(event);
@@ -721,7 +806,7 @@ describe('Agent', () => {
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 		});
 		const think = agent.mind!.tick(1);
 		while (ran.length === 0) {
@@ -759,7 +844,7 @@ describe('Agent', () => {
 			minThoughtInterval: 0,
 			skipStrategic: true,
 			toolRounds: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 		});
 		await agent.mind!.tick(1);
 		assert.equal(asked.length, 2, 'the first reply stopped for line 1; line 2 came past the limit');
@@ -789,7 +874,7 @@ describe('Agent', () => {
 			minThoughtInterval: 0,
 			skipStrategic: true,
 			toolRounds: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 		});
 		await agent.mind!.tick(1);
 		assert.equal(asked.length, 2);
@@ -820,7 +905,7 @@ describe('Agent', () => {
 			skipStrategic: true,
 			toolRounds: 2,
 			areLookupsKept: () => false,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 		});
 		await agent.mind!.tick(1);
 		assert.equal(asked.length, 2, 'the line stopped nothing: it joined the answer');
@@ -857,7 +942,7 @@ describe('Agent', () => {
 			skipStrategic: true,
 			toolRounds: 0,
 			repairRetries: 0,
-			arcFormat: 'json',
+			arcFormat: ArcFormat.Unconstrained,
 		});
 		await assert.rejects(agent.mind!.tick(1));
 		assert.equal(asked, 2, 'the line was taken in');
@@ -891,7 +976,7 @@ describe('Agent', () => {
 			minThoughtInterval: 0,
 			toolRounds: 1,
 			repairRetries: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 		});
 		const arc = await agent.mind!.tick(1);
 		assert.deepEqual(arc?.map((step) => step.verb), ['go_to', 'say'], 'the Arc it reports is what ran');
@@ -916,7 +1001,7 @@ describe('Agent', () => {
 			model: 'fake',
 			minThoughtInterval: 0,
 			toolRounds: 1,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			vision: true,
 			...featured(new TestMap()),
 		});
@@ -951,7 +1036,7 @@ describe('Agent', () => {
 			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 1,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 		});
 		await agent.mind!.tick(1);
 		assert.match(asked[1].last, /Those steps already run\. .*the rest of your reply/s);
@@ -978,7 +1063,7 @@ describe('Agent', () => {
 			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 		});
 		await agent.mind!.tick(1);
 		agent.mind!.pushEvent({ kind: 'HeardSpeech', text: 'Mira: the gate is open' });
@@ -1033,8 +1118,8 @@ describe('Agent', () => {
 			...stockVerbs(),
 			...perception(),
 			body: () => ({ paragraph: paragraph() }),
-			// Native tool calls, as a model asked for plain JSON makes them.
-			arcFormat: 'json',
+			// Native tool calls, as a model whose Arc text nothing holds makes them.
+			arcFormat: ArcFormat.Unconstrained,
 			model: 'fake',
 			toolRounds: 1,
 			repairRetries: 0,
@@ -1063,7 +1148,7 @@ describe('Agent', () => {
 			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			toolRounds: 2,
 			areLookupsKept: () => false,
 			repairRetries: 0,
@@ -1094,7 +1179,7 @@ describe('Agent', () => {
 			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -1121,7 +1206,7 @@ describe('Agent', () => {
 			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -1151,7 +1236,7 @@ describe('Agent', () => {
 				body: () => ({ paragraph: paragraph() }),
 				model: 'fake',
 				minThoughtInterval: 0,
-				arcFormat: 'json',
+				arcFormat: ArcFormat.Unconstrained,
 				toolRounds: 2,
 				repairRetries: 0,
 				strategicInterval: 0,
@@ -1196,7 +1281,7 @@ describe('Agent', () => {
 			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			toolRounds: 2,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -1242,8 +1327,8 @@ describe('Agent', () => {
 				},
 			},
 			body: () => ({ paragraph: paragraph() }),
-			// Native tool calls, as a model asked for plain JSON makes them.
-			arcFormat: 'json',
+			// Native tool calls, as a model whose Arc text nothing holds makes them.
+			arcFormat: ArcFormat.Unconstrained,
 			model: 'fake',
 			toolRounds: 2,
 			areLookupsKept: () => false,
@@ -1275,7 +1360,7 @@ describe('Agent', () => {
 				count: { description: 'Counts.', parameters: { type: 'object', additionalProperties: false, properties: { q: { type: 'string' } } }, handler: () => 1 },
 			},
 			body: () => ({ paragraph: paragraph() }),
-			arcFormat: 'schema',
+			arcFormat: ArcFormat.ArcJSON,
 			model: 'fake',
 			toolRounds: 3,
 			areLookupsKept: () => false,
@@ -1321,8 +1406,8 @@ describe('Agent', () => {
 			...stockVerbs(),
 			...perceptionWithBoom,
 			body: () => ({ paragraph: paragraph() }),
-			// Native tool calls, as a model asked for plain JSON makes them.
-			arcFormat: 'json',
+			// Native tool calls, as a model whose Arc text nothing holds makes them.
+			arcFormat: ArcFormat.Unconstrained,
 			model: 'fake',
 			toolRounds: 1,
 			areLookupsKept: () => false,
@@ -1471,7 +1556,7 @@ describe('Agent', () => {
 			catalog: () => buildCatalog({ me: dummyEntity('me'), others: [], items: [], cache: new SampleCache(), inventory: (who) => (who.id === 'me' ? carried : []) }),
 			model: 'fake',
 			minThoughtInterval: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			toolRounds: 0,
 			repairRetries: 0,
 			strategicInterval: 0,
@@ -1521,7 +1606,7 @@ describe('Agent', () => {
 			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			talk,
 			toolRounds: 0,
 			repairRetries: 0,
@@ -1556,7 +1641,7 @@ describe('Agent', () => {
 			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			talk,
 			toolRounds: 0,
 			repairRetries: 0,
@@ -1589,7 +1674,7 @@ describe('Agent', () => {
 			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			talk,
 			toolRounds: 0,
 			repairRetries: 0,
@@ -1629,7 +1714,7 @@ describe('Agent', () => {
 			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
 			minThoughtInterval: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			talk: new WaysTalk({ inRange: () => false, others: () => [] }, (ids) => ids.map(() => blocked)),
 			toolRounds: 0,
 			repairRetries: 0,
@@ -1684,7 +1769,7 @@ describe('Agent', () => {
 			...perception(),
 			body: () => ({ paragraph: paragraph() }),
 			model: 'fake',
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
@@ -1758,8 +1843,8 @@ describe('Agent', () => {
 			...stockVerbs(),
 			...perception(),
 			body: () => ({ paragraph: paragraph() }),
-			// Native tool calls, as a model asked for plain JSON makes them.
-			arcFormat: 'json',
+			// Native tool calls, as a model whose Arc text nothing holds makes them.
+			arcFormat: ArcFormat.Unconstrained,
 			model: 'fake',
 			talk,
 			toolRounds: 1,
@@ -2083,14 +2168,14 @@ describe('Agent', () => {
 	});
 
 	/** An assistant whose first reply (the goal pass) is `goalReply` and whose next is a wait arc, in `arcFormat`; `seen` takes every request. */
-	function goalPass(arcFormat:'text' | 'json' | 'schema', goalReply:string, seen:ChatRequest[]):Character<Body> {
+	function goalPass(arcFormat:ArcFormat, goalReply:string, seen:ChatRequest[]):Character<Body> {
 		return soloCharacter<Body>({
 			id: 'Assistant',
 			identity: { role: 'You assist Player.' },
 			goals: [{ text: 'Follow Player', priority: 2 }],
 			provider: new FakeProvider((req) => {
 				seen.push(req);
-				return { content: seen.length === 1 ? goalReply : arcFormat === 'text' ? 'wait(seconds=1)' : JSON.stringify({ steps: [{ verb: 'wait', seconds: 1 }] }), toolCalls: [] };
+				return { content: seen.length === 1 ? goalReply : ARC_FORMATS[arcFormat].isText ? 'wait(seconds=1)' : JSON.stringify({ steps: [{ verb: 'wait', seconds: 1 }] }), toolCalls: [] };
 			}),
 			...stockVerbs(),
 			...perception(),
@@ -2102,6 +2187,7 @@ describe('Agent', () => {
 			strategicInterval: 0,
 			autoEnact: false,
 			arcFormat,
+			takesGrammar: true,
 		});
 	}
 
@@ -2112,25 +2198,28 @@ describe('Agent', () => {
 		major: true,
 	};
 
-	it('revises goals in Arc text when arcFormat is text: set_goal, drop_goal and set_identity', async () => {
-		const seen:ChatRequest[] = [];
-		const agent = goalPass('text', 'set_goal(goal=Go to the waterfall, priority=3)\ndrop_goal(goal=Follow Player)\nset_identity(role=Waterfall scout)', seen);
-		agent.mind!.pushEvent(speech);
-		await agent.mind!.tick(1);
-		assert.equal(seen.length, 2, 'the goal pass, then the arc');
-		assert.equal(seen[0].responseFormat, undefined);
-		assert.match(chatContentText(seen[0].messages[1].content), /Reply with only Arc text, one verb per line: set_goal\(goal, priority\?\) adds a goal/);
-		assert.match(chatContentText(seen[0].messages[1].content), /Name every argument, as in set_goal\(goal=what you want, priority=2\)/);
-		assert.equal(chatContentText(seen[0].messages[1].content).includes('Emit JSON'), false);
-		assert.deepEqual(agent.persona.goals.map((goal) => goal.text), ['Go to the waterfall']);
-		assert.equal(agent.persona.goals[0].priority, 3);
-		assert.equal(agent.persona.identity.role, 'Waterfall scout');
-	});
+	for (const format of [ArcFormat.Unconstrained, ArcFormat.ArcText]) {
+		it(`revises goals in free Arc text when arcFormat is ${format}: set_goal, drop_goal and set_identity`, async () => {
+			const seen:ChatRequest[] = [];
+			const agent = goalPass(format, 'set_goal(goal=Go to the waterfall, priority=3)\ndrop_goal(goal=Follow Player)\nset_identity(role=Waterfall scout)', seen);
+			agent.mind!.pushEvent(speech);
+			await agent.mind!.tick(1);
+			assert.equal(seen.length, 2, 'the goal pass, then the arc');
+			assert.equal(seen[0].responseFormat, undefined);
+			assert.equal(seen[0].grammar, undefined, 'a goal pass may be empty, which no reply grammar holds');
+			assert.match(chatContentText(seen[0].messages[1].content), /Reply with only Arc text, one verb per line: set_goal\(goal, priority\?\) adds a goal/);
+			assert.match(chatContentText(seen[0].messages[1].content), /Name every argument, as in set_goal\(goal="what you want", priority=2\)/);
+			assert.equal(chatContentText(seen[0].messages[1].content).includes('Emit JSON'), false);
+			assert.deepEqual(agent.persona.goals.map((goal) => goal.text), ['Go to the waterfall']);
+			assert.equal(agent.persona.goals[0].priority, 3);
+			assert.equal(agent.persona.identity.role, 'Waterfall scout');
+		});
+	}
 
 	it('changes nothing for a goal pass that is empty, not Arc text, or holds any other verb', async () => {
 		for (const reply of ['', 'I keep following the Player.', 'go_to(Waterfall)', 'set_goal(goal=Swim) ; go_to(Waterfall)', 'set_goal(']) {
 			const seen:ChatRequest[] = [];
-			const agent = goalPass('text', reply, seen);
+			const agent = goalPass(ArcFormat.Unconstrained, reply, seen);
 			agent.mind!.pushEvent(speech);
 			await agent.mind!.tick(1);
 			assert.deepEqual(agent.persona.goals.map((goal) => goal.text), ['Follow Player'], JSON.stringify(reply));
@@ -2138,20 +2227,9 @@ describe('Agent', () => {
 		}
 	});
 
-	it('revises goals in JSON when arcFormat is json', async () => {
+	it('revises goals under the fixed goals schema in Arc JSON', async () => {
 		const seen:ChatRequest[] = [];
-		const agent = goalPass('json', JSON.stringify({ goals: [{ text: 'Go to the waterfall', priority: 3 }], identity: { role: 'Waterfall scout' } }), seen);
-		agent.mind!.pushEvent(speech);
-		await agent.mind!.tick(1);
-		assert.equal(seen[0].responseFormat, undefined);
-		assert.match(chatContentText(seen[0].messages[1].content), /Emit JSON with the whole goals list, and "identity" only if needed:\n\{\n\t"goals":\[\n\t\t\{"text":"...","priority":0\}\n\t\],/);
-		assert.deepEqual(agent.persona.goals.map((goal) => goal.text), ['Go to the waterfall']);
-		assert.equal(agent.persona.identity.role, 'Waterfall scout');
-	});
-
-	it('revises goals under the fixed goals schema when arcFormat is schema', async () => {
-		const seen:ChatRequest[] = [];
-		const agent = goalPass('schema', JSON.stringify({ goals: [{ text: 'Go to the waterfall' }] }), seen);
+		const agent = goalPass(ArcFormat.ArcJSON, JSON.stringify({ goals: [{ text: 'Go to the waterfall' }] }), seen);
 		agent.mind!.pushEvent(speech);
 		await agent.mind!.tick(1);
 		assert.equal(seen[0].responseFormat?.name, 'goals');
@@ -2161,7 +2239,7 @@ describe('Agent', () => {
 		assert.equal(seen[1].responseFormat?.name, 'reply');
 		assert.deepEqual(agent.persona.goals.map((goal) => goal.text), ['Go to the waterfall']);
 		const kept:ChatRequest[] = [];
-		const same = goalPass('schema', '{"goals":[]}', kept);
+		const same = goalPass(ArcFormat.ArcJSON, '{"goals":[]}', kept);
 		same.mind!.pushEvent(speech);
 		await same.mind!.tick(1);
 		assert.deepEqual(same.persona.goals.map((goal) => goal.text), ['Follow Player']);
@@ -2196,8 +2274,8 @@ describe('Agent', () => {
 			...stockVerbs(),
 			...perception(),
 			body: () => ({ paragraph: paragraph() }),
-			// Native tool calls, as a model asked for plain JSON makes them.
-			arcFormat: 'json',
+			// Native tool calls, as a model whose Arc text nothing holds makes them.
+			arcFormat: ArcFormat.Unconstrained,
 			model: 'fake',
 			hideObserve: true,
 			toolRounds: 1,
@@ -2261,8 +2339,8 @@ describe('Agent', () => {
 			kit: { verbs: ['wait'] },
 			...perception(),
 			body: () => ({ paragraph: paragraph() }),
-			// Native tool calls, as a model asked for plain JSON makes them.
-			arcFormat: 'json',
+			// Native tool calls, as a model whose Arc text nothing holds makes them.
+			arcFormat: ArcFormat.Unconstrained,
 			model: 'fake',
 			toolRounds: 1,
 			repairRetries: 0,
@@ -2284,7 +2362,7 @@ describe('Agent', () => {
 			kit: { verbs: ['wait', 'wander'] },
 			...perception(),
 			body: () => ({ paragraph: paragraph() }),
-			arcFormat: 'json',
+			arcFormat: ArcFormat.Unconstrained,
 			model: 'fake',
 			toolRounds: 1,
 			repairRetries: 0,
@@ -2333,8 +2411,8 @@ describe('Agent', () => {
 			...stockVerbs(),
 			...perception(),
 			body: () => ({ paragraph: paragraph() }),
-			// Native tool calls, as a model asked for plain JSON makes them.
-			arcFormat: 'json',
+			// Native tool calls, as a model whose Arc text nothing holds makes them.
+			arcFormat: ArcFormat.Unconstrained,
 			model: 'fake',
 			toolRounds: 1,
 			areLookupsKept: () => false,
@@ -2367,7 +2445,7 @@ describe('Agent', () => {
 			...stockVerbs(),
 			...perception(),
 			body: () => ({ paragraph: paragraph() }),
-			arcFormat: 'json',
+			arcFormat: ArcFormat.Unconstrained,
 			model: 'fake',
 			toolRounds: 1,
 			areLookupsKept: () => false,
@@ -2403,7 +2481,7 @@ describe('Agent', () => {
 			...stockVerbs(),
 			...perception(),
 			body: () => ({ paragraph: paragraph() }),
-			arcFormat: 'json',
+			arcFormat: ArcFormat.Unconstrained,
 			model: 'fake',
 			toolRounds: 1,
 			areLookupsKept: () => false,
@@ -2440,7 +2518,7 @@ describe('Agent', () => {
 			...stockVerbs(),
 			...perception(),
 			body: () => ({ paragraph: paragraph() }),
-			arcFormat: 'json',
+			arcFormat: ArcFormat.Unconstrained,
 			model: 'fake',
 			toolRounds: 1,
 			areLookupsKept: () => false,
@@ -2474,7 +2552,7 @@ describe('Agent', () => {
 			...stockVerbs(),
 			...perception(),
 			body: () => ({ paragraph: paragraph() }),
-			arcFormat: 'json',
+			arcFormat: ArcFormat.Unconstrained,
 			model: 'fake',
 			toolRounds: 1,
 			areLookupsKept: () => false,
@@ -2563,7 +2641,7 @@ describe('Agent', () => {
 			toolRounds: 1,
 			areLookupsKept: () => false,
 			repairRetries: 1,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			vision: true,
 			...featured(map),
 		});
@@ -2596,7 +2674,7 @@ describe('Agent', () => {
 					...stockVerbs(),
 					...perception(),
 					body: () => ({ paragraph: paragraph() }),
-					arcFormat: 'json',
+					arcFormat: ArcFormat.Unconstrained,
 					model: 'fake',
 					toolRounds: 1,
 					areLookupsKept: () => false,
@@ -2854,7 +2932,7 @@ describe('Agent', () => {
 			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 0,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			explicitThinkAllowedInside: [...DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, 'maybe.arc'],
 		});
 		assert.equal((await agent.mind!.tick(1))?.[0].verb, 'maybe');
@@ -3046,13 +3124,13 @@ describe('Agent', () => {
 		assert.deepEqual(walks, ['EastGate', 'Well'], 'and runs after it');
 	});
 
-	for (const format of ['json', 'text'] as const) {
+	for (const format of [ArcFormat.ArcJSON, ArcFormat.Unconstrained]) {
 		it(`drops a lone mind's program at once for a reply's instead, as ${format}; a reply without one waits its turn`, async () => {
 			const walks:unknown[] = [];
 			let aborted = 0;
 			let stop = ():void => {};
-			const step = (target:string):string => (format === 'json' ? JSON.stringify({ steps: [{ verb: 'go_to', target }] }) : `go_to(${target})`);
-			const instead = format === 'json' ? JSON.stringify({ steps: [{ verb: 'instead', arc: [{ verb: 'go_to', target: 'Well' }] }] }) : 'instead {\n\tgo_to(Well)\n}';
+			const step = (target:string):string => (format === ArcFormat.ArcJSON ? JSON.stringify({ steps: [{ verb: 'go_to', target }] }) : `go_to(${target})`);
+			const instead = format === ArcFormat.ArcJSON ? JSON.stringify({ steps: [{ verb: 'instead', arc: [{ verb: 'go_to', target: 'Well' }] }] }) : 'instead {\n\tgo_to(Well)\n}';
 			const replies = [step('EastGate'), step('Gate'), instead];
 			const users:string[] = [];
 			const agent = soloCharacter<Body>({
@@ -3089,7 +3167,7 @@ describe('Agent', () => {
 			await waitUntil(() => agent.verb === 'go_to');
 			const before = aborted;
 			await agent.mind!.tick(2);
-			assert.ok(users[1].includes(`To speak and keep it running, reply with only the say: ${format === 'json' ? '{"steps":[{"verb":"say","text":"…"}]}' : 'say("…")'}. A law, watch or remember runs beside it too.\n`), users[1]);
+			assert.ok(users[1].includes(`To speak and keep it running, reply with only the say: ${format === ArcFormat.ArcJSON ? '{"steps":[{"verb":"say","text":"…"}]}' : 'say("…")'}. A law, watch or remember runs beside it too.\n`), users[1]);
 			assert.deepEqual([walks, aborted], [['EastGate'], before], 'a reply without instead waits for the walk under way');
 			// A thought that begins a program runs on with it.
 			void agent.mind!.tick(3);
@@ -3173,7 +3251,7 @@ describe('repairs, mind verbs, and names', () => {
 			model: 'fake',
 			toolRounds: 0,
 			repairRetries: 3,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 			areLookupsKept: () => false,
 			...extra,
 		});
@@ -3330,7 +3408,7 @@ describe('arcFormat schema', () => {
 			minThoughtInterval: 0,
 			strategicInterval: 0,
 			repairRetries: 0,
-			arcFormat: 'schema',
+			arcFormat: ArcFormat.ArcJSON,
 			areLookupsKept: () => false,
 			...extra,
 		});
@@ -3418,12 +3496,12 @@ describe('a verb that never ends', () => {
 		text: 'follow(EastGate) ; say("A") ; say("B")',
 		json: '{"steps":[{"verb":"follow","target":"EastGate","then":"always"},{"verb":"say","text":"A","then":"always"},{"verb":"say","text":"B"}]}',
 	};
-	for (const format of ['text', 'json', 'schema'] as const) {
+	for (const format of [ArcFormat.Unconstrained, ArcFormat.ArcText, ArcFormat.ArcJSON]) {
 		it(`sends back steps after it in ${format}, as every format is checked alike`, async () => {
 			const seen:ChatRequest[] = [];
 			const provider = new FakeProvider((req) => {
 				seen.push(req);
-				return seen.length === 1 ? { content: format === 'text' ? replies.text : replies.json, toolCalls: [] } : goToNamedInteractable()(req);
+				return seen.length === 1 ? { content: ARC_FORMATS[format].isText ? replies.text : replies.json, toolCalls: [] } : goToNamedInteractable()(req);
 			});
 			const agent = soloCharacter<Body>({
 				id: 'Guard',
@@ -3434,6 +3512,7 @@ describe('a verb that never ends', () => {
 				...perception(),
 				body: () => ({ paragraph: paragraph() }),
 				arcFormat: format,
+				takesGrammar: true,
 				model: 'fake',
 				repairRetries: 1,
 				repairPerStep: true,
@@ -3444,15 +3523,15 @@ describe('a verb that never ends', () => {
 		});
 	}
 
-	for (const format of ['text', 'json'] as const) {
+	for (const [format, written] of [[ArcFormat.Unconstrained, 'text'], [ArcFormat.ArcJSON, 'json']] as const) {
 		it(`is not started while its reply streams in ${format}, so a rest after it is written again whole, not left behind it`, async () => {
 			const ran:string[] = [];
 			const seen:ChatRequest[] = [];
 			const pieces = {
 				text: ['follow(EastGate) ; ', 'say("A")'],
 				json: ['{"steps":[{"verb":"follow","target":"EastGate","then":"always"},', '{"verb":"say","text":"A"}]}'],
-			}[format];
-			const fixed = { text: 'say("A") ; follow(EastGate)', json: '{"steps":[{"verb":"say","text":"A","then":"always"},{"verb":"follow","target":"EastGate"}]}' }[format];
+			}[written];
+			const fixed = { text: 'say("A") ; follow(EastGate)', json: '{"steps":[{"verb":"say","text":"A","then":"always"},{"verb":"follow","target":"EastGate"}]}' }[written];
 			const agent = soloCharacter<Body>({
 				id: 'Guard',
 				identity: { role: 'guard' },
@@ -3502,7 +3581,7 @@ describe('a verb that never ends', () => {
 			toolRounds: 0,
 			repairRetries: 1,
 			repairPerStep: true,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 		});
 		agent.mind!.settings.thinkUnchanged = true;
 		await agent.mind!.tick(1);
@@ -3535,7 +3614,7 @@ describe('a verb that never ends', () => {
 			minThoughtInterval: 0,
 			toolRounds: 0,
 			repairRetries: 1,
-			arcFormat: 'text',
+			arcFormat: ArcFormat.Unconstrained,
 		});
 		agent.mind!.settings.thinkUnchanged = true;
 		void agent.mind!.tick(1);

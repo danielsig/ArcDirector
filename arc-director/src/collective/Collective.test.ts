@@ -35,6 +35,7 @@ import { internalsOf } from '../internals.js';
 import { MemorySharing } from '../memory/store.js';
 import { stablePrefix } from '../mind/prompt.js';
 import { uniq } from '../utils/collections.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 type Body = { id:string };
 
@@ -133,7 +134,7 @@ async function hangingDawn():Promise<{
 		release = resolve;
 	});
 	const director = await new ArcDirector<Body>()
-		.withMind({ arcFormat: 'text' })
+		.withMind({ arcFormat: ArcFormat.Unconstrained })
 		.addFake({ chat: async () => {
 			await hang;
 			return { content: 'go_to(Keep)', toolCalls: [] };
@@ -462,7 +463,7 @@ describe('command(who)', () => {
 	it('offers and teaches append only to a mind whose offerAppendedCommands is on', async () => {
 		const director = await hiveOf();
 		const hive = director.collective('Hive')!;
-		const taught = ():boolean => stablePrefix('Hive', {}, hive.promptVerbs(), { arcFormat: 'text' }).includes('add append=true to command');
+		const taught = ():boolean => stablePrefix('Hive', {}, hive.promptVerbs(), { arcFormat: ArcFormat.Unconstrained }).includes('add append=true to command');
 		const appended = 'command(units.filter("Mira"), append=true) {\n\tgo_to(Gate)\n}';
 		assert.equal(taught(), false);
 		assert.throws(() => parseArc(appended, hive.activeVerbs()), /no arg 'append'/);
@@ -853,7 +854,7 @@ describe('commander pointer and sticky command', () => {
 	it('speaks as its commander, who it is and its own pins, and as itself with none', async () => {
 		let prompt = '';
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake({ chat: (req) => {
 				prompt = req.messages.map((m) => chatContentText(m.content)).join('\n');
 				return { content: 'wait()', toolCalls: [] };
@@ -898,7 +899,7 @@ describe('commander pointer and sticky command', () => {
 		let hangThought:((content:string)=>void) | undefined;
 		let chats = 0;
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake({ chat: async () => {
 				chats += 1;
 				const content = chats === 1 ? 'go_to(Keep) ; wander()' : await new Promise<string>((resolve) => {
@@ -1302,7 +1303,7 @@ describe('transfers', () => {
 		});
 		const director = await new ArcDirector<Body>()
 			.addFake({ chat: () => ({ content: 'wait()', toolCalls: [] }) })
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
@@ -1435,7 +1436,7 @@ describe('transfers', () => {
 		const director:ArcDirector<Body> = await new ArcDirector<Body>()
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withIntervals({ watch: 0, think: 0 })
-			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained })
 			.addFake({ chat: () => {
 				const hive = director.collective('Hive')!;
 				hive.commander = hive.character('Tomas');
@@ -1506,7 +1507,7 @@ describe('transfers', () => {
 	it('takes a commander\'s same command as last time, which its units still run, as changing nothing, never as a repeat', async () => {
 		const asked:string[] = [];
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake({ chat: (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
 				return { content: 'command(who=units, arc=go_to(Keep))', toolCalls: [] };
@@ -1542,7 +1543,7 @@ describe('transfers', () => {
 		const held = (call:RunnerCall<Body, Character<Body>>):boolean => (call.runner.id === 'Mira' && call.args.target === 'Keep') || (call.runner.id === 'Tomas' && call.args.target === 'Gate');
 		const director = await new ArcDirector<Body>()
 			.withIntervals({ watch: 0, think: 0 })
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
@@ -1577,7 +1578,7 @@ describe('transfers', () => {
 		const calls:RunnerCall<Body, Character<Body>>[] = [];
 		const director = await new ArcDirector<Body>()
 			.withIntervals({ watch: 0, think: 0 })
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
@@ -1609,7 +1610,7 @@ describe('transfers', () => {
 	it('marks a program step a law holds apart from the step the law runs', async () => {
 		const director = await new ArcDirector<Body>()
 			.withIntervals({ watch: 0, think: 0 })
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake()
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
@@ -1665,7 +1666,7 @@ describe('transfers', () => {
 		const replies = ['offer(give={"filter":1}, get={"gold":5})', 'offer(give={"gold":-1})', '{"steps":[{"verb":"command","who":"units","arc":[]}]}', 'wait()'];
 		const asked:string[] = [];
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text', repairRetries: 3 })
+			.withMind({ arcFormat: ArcFormat.Unconstrained, repairRetries: 3 })
 			.addFake({ chat: (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
 				return { content: replies.shift() ?? 'wait()', toolCalls: [] };
@@ -1685,7 +1686,7 @@ describe('transfers', () => {
 	it('takes the currency in a trade however its letters are cased', async () => {
 		const asked:string[] = [];
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text', repairRetries: 3, currency: 'gold' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained, repairRetries: 3, currency: 'gold' })
 			.addFake({ chat: (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
 				return { content: 'offer(give={"Gold":1})', toolCalls: [] };
@@ -1731,7 +1732,7 @@ describe('transfers', () => {
 		const kit = { verbs: ['go_to', 'say', 'think', 'wait'], tools: [] };
 		const replies = ['say(text=hello) ; go_to(Keep) ; say(text=bye)'];
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text', repairRetries: 1, repairPerStep: true })
+			.withMind({ arcFormat: ArcFormat.Unconstrained, repairRetries: 1, repairPerStep: true })
 			.addFake({ chat: () => ({ content: replies.shift() ?? 'wait()', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit(kit)
@@ -1747,7 +1748,7 @@ describe('transfers', () => {
 		const asked:string[] = [];
 		const reply = 'law(watch=some(others.filter((u) => u.hp > 0)) or me.foo == undefined, arc=wait(seconds=1), name=fine)';
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text', repairRetries: 1 })
+			.withMind({ arcFormat: ArcFormat.Unconstrained, repairRetries: 1 })
 			.addFake({ chat: (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
 				return { content: asked.length === 1 ? reply : 'wait()', toolCalls: [] };
@@ -1766,7 +1767,7 @@ describe('transfers', () => {
 	it('reads a watch\'s name as its value, so an arc may wait on it', async () => {
 		const asked:string[] = [];
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text', repairRetries: 1 })
+			.withMind({ arcFormat: ArcFormat.Unconstrained, repairRetries: 1 })
 			.addFake({ chat: (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
 				return { content: asked.length === 1 ? 'wait(until=fallen || !calm)' : 'wait()', toolCalls: [] };
@@ -1786,7 +1787,7 @@ describe('transfers', () => {
 	it('thinks again instead of repairing a reply aimed at a thing gone since its mind looked', async () => {
 		const asked:string[] = [];
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text', repairRetries: 3 })
+			.withMind({ arcFormat: ArcFormat.Unconstrained, repairRetries: 3 })
 			.addFake({ chat: (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
 				return { content: 'go_to(Cobweb)', toolCalls: [] };
@@ -1815,7 +1816,7 @@ describe('transfers', () => {
 			'wait()',
 		];
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'text', repairRetries: 10 })
+			.withMind({ arcFormat: ArcFormat.Unconstrained, repairRetries: 10 })
 			.addFake({ chat: (req) => {
 				asked.push(String(req.messages.at(-1)?.content));
 				return { content: replies.shift() ?? 'wait()', toolCalls: [] };
@@ -1877,7 +1878,7 @@ describe('transfers', () => {
 			const asked:{ last:string; before:string }[] = [];
 			const kit = { verbs: ['command', 'law', 'wait'], tools: [] };
 			const director = await new ArcDirector<Body>()
-				.withMind({ arcFormat: 'text', repairRetries: retries, repairPerStep: true })
+				.withMind({ arcFormat: ArcFormat.Unconstrained, repairRetries: retries, repairPerStep: true })
 				.addFake({ chat: (req) => {
 					asked.push({ last: String(req.messages.at(-1)?.content), before: String(req.messages.at(-2)?.content) });
 					return { content: replies.shift() ?? 'wait()', toolCalls: [] };
@@ -1948,7 +1949,7 @@ describe('transfers', () => {
 			const asked:string[] = [];
 			const kit = { verbs: ['law', 'wait'], tools: [] };
 			const director = await new ArcDirector<Body>()
-				.withMind({ arcFormat: 'text', repairRetries: 1, repairUnknownFields: unknownFields })
+				.withMind({ arcFormat: ArcFormat.Unconstrained, repairRetries: 1, repairUnknownFields: unknownFields })
 				.addFake({ chat: (req) => {
 					asked.push(String(req.messages.at(-1)?.content));
 					return { content: asked.length === 1 ? reply : 'wait()', toolCalls: [] };
@@ -2205,7 +2206,7 @@ describe('what each character knows', () => {
 				threads.push(req.thread ?? '');
 				return { content: req.thread === 'Street' || req.thread === 'Ann' || req.thread === 'Bob' || req.thread === 'Dee' ? 'wait()' : '{}', toolCalls: [] };
 			} })
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.withVerbs((v) => v.addStock()
 				.addStockCollective())
 			.withDefaultKit(COLLECTIVE_KIT)
@@ -2533,8 +2534,8 @@ describe('a collective with no commander', () => {
 		const director = await new ArcDirector<Body>()
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withIntervals({ watch: 0, think: 0 })
-			// Native tool calls, as a model asked for plain JSON makes them.
-			.withMind({ rethinkInterval: 100, arcFormat: 'json' })
+			// Native tool calls, as a model whose Arc text nothing holds makes them.
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained })
 			.withLookupFacts(() => false)
 			.addFake({ chat: (req) => {
 				const results = req.messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
@@ -2719,7 +2720,7 @@ describe('a collective under arcFormat schema', () => {
 		const sent:{ [id:string]:string } = {};
 		const prompts:string[] = [];
 		const director = await new ArcDirector<Body>()
-			.withMind({ arcFormat: 'schema' })
+			.withMind({ arcFormat: ArcFormat.ArcJSON })
 			.addFake({ chat: (req) => {
 				sent[req.thread ?? '?'] = JSON.stringify(req.responseFormat);
 				prompts.push(chatContentText(req.messages[0].content));

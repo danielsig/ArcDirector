@@ -37,7 +37,8 @@ export type { JsonValue } from './json.js';
 
 // What the director tells the host, and asks of it.
 export type { CommandOrder, DirectorLog, NameObserver, Order, SeenName, RunnerCall, RunnerClass, TellOrder, VerbHandler } from './director/director-types.js';
-export type { ArcFormat, Judging, MindEvent, Sense, ThoughtEvent, ToolSpec } from './mind/mind-types.js';
+export { ArcFormat } from './mind/mind-types.js';
+export type { Judging, MindEvent, Sense, ThoughtEvent, ToolSpec } from './mind/mind-types.js';
 export type { NameTarget } from './character/NameBook.js';
 export type { ArcResult, ArcStatus, Join } from './arc/arc-types.js';
 export { showNamingText, type NameOf, type NamingText } from './character/text-with-ids.js';

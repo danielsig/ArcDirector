@@ -7,6 +7,7 @@ import { showNamingText } from '../character/text-with-ids.js';
 import { sleep } from '../turn.js';
 import { internalsOf } from '../internals.js';
 import { parseArcText } from '../arc/arc-parse.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 describe('Dispatcher', () => {
 	it('refuses a step until what its requirements need of the doer holds, telling it in its own names', async () => {
@@ -58,7 +59,7 @@ describe('Dispatcher', () => {
 				}
 				return { content: pieces.join(''), toolCalls: [] };
 			}, models: { fake: { maxParallel: 1 } } })
-			.withMind({ arcFormat: 'text', repairRetries: 1 })
+			.withMind({ arcFormat: ArcFormat.Unconstrained, repairRetries: 1 })
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['say'] })
 			.onVerb((call) => {

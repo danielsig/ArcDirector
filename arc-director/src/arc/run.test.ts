@@ -1393,7 +1393,7 @@ describe('A while B', () => {
 	it('repeats from the right, and is refused at a statement\'s start', () => {
 		const arc = parseArcText('go_to(Well) while say("a") while remember("x")', verbs);
 		assert.deepEqual(arc[0].args.while, [{ ...say('a'), args: { text: 'a', while: [{ verb: 'remember', args: { content: 'x' } }] } }]);
-		assert.equal(formatArc(arc, verbs), 'go_to(Well) while say(a) while remember(x)');
+		assert.equal(formatArc(arc, verbs), 'go_to(Well) while say("a") while remember("x")');
 		assert.throws(() => parseArcText('while (isHurt(me)) { say("ow") }', verbs), /while joins two steps: A while B/);
 		// A { } on a verb's line is refused; on the next line it is a step of its own.
 		assert.throws(() => parseArcText('go_to(Well) { say("hi") }', verbs), /to run steps during it, write go_to\(Well\) while \{ … \}; for after it, put the block on the next line/);

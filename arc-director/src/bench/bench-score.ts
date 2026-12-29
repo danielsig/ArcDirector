@@ -64,7 +64,7 @@ export type BenchScore = {
 	seed?:number;
 	/** Mean repairs per trial, where its trials count them ({@link BenchRated.repairs}). */
 	repairs?:number;
-	/** The Arc format its minds wrote in, where the bench pins one: results compare only in the same format. */
+	/** The Arc format its minds' replies were held in, where the bench pins one: results compare only in the same format. */
 	arcFormat?:ArcFormat;
 	/** The think cap its thoughts ran under ({@link BenchOpts.thinkCap}): results compare only under the same cap. */
 	thinkCap?:number;

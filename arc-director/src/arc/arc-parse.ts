@@ -17,11 +17,16 @@ import { ExprError, RESERVED } from '../expr/expr-types.js';
 /** Joins by operator, and how tightly each binds. */
 const JOIN_OF:{ [key:string]:Join } = { '&&': 'if_ok', '||': 'if_failed', ';': 'always' };
 
-/** Query functions a statement may call though no verb has its name; any `is…`, `has…`, `was…` or `can…` too. */
-const QUERY_NAMES = new Set([...RESERVED, 'distance', 'facing', 'manhattan', 'chebyshev', 'inSquare', 'doing', 'hp']);
+/** Query functions a statement may call though no verb has its name; any name a {@link QUERY_PREFIXES} word starts too. */
+export const QUERY_NAMES:ReadonlySet<string> = new Set([...RESERVED, 'distance', 'facing', 'manhattan', 'chebyshev', 'inSquare', 'doing', 'hp']);
+
+/** A query's name may start with one of these and a capital: `isHurt`, `hasHeard`, `wasHit`, `canSee`. */
+export const QUERY_PREFIXES:readonly string[] = ['is', 'has', 'was', 'can'];
+
+const QUERY_PREFIXED = new RegExp(`^(${QUERY_PREFIXES.join('|')})[A-Z]`);
 
 function isQueryName(name:string):boolean {
-	return QUERY_NAMES.has(name) || /^(is|has|was|can)[A-Z]/.test(name);
+	return QUERY_NAMES.has(name) || QUERY_PREFIXED.test(name);
 }
 
 /** The args a call to `name` takes as written: its verb's, or for a shorthand ({@link VerbRegistry.findShorthand}), the rest of its verb's. */

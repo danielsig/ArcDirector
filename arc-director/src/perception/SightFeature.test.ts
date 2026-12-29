@@ -14,6 +14,7 @@ import { Grouping, type Grouper, type SeenObject } from './perception-types.js';
 import type { Stringifiers } from './stringifiers.js';
 import type { SightOptions } from './SightFeature.js';
 import type { SenseReading } from '../mind/SenseReading.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 /**
  * Ada at the origin facing north; at 1× sight Bo is clear, Cy dim, Ivo vague, Eda and Far unseen. `things`: what else
@@ -67,11 +68,11 @@ describe('what sight makes out', () => {
 		const ivo = mind.persona.names.peek('Ivo')!;
 		assert.equal(look(), first, 'the same letters while it stays vague');
 		assert.equal(mind.persona.names.read(ivo), 'Ivo', 'the mind acts on it by its label');
-		assert.equal(mind.shownSteps([{ verb: 'go_to', args: { target: 'Ivo' } }], director.verbs, 'text'), `go_to(${ivo})`, 'and its own code shows the label it wrote');
+		assert.equal(mind.shownSteps([{ verb: 'go_to', args: { target: 'Ivo' } }], director.verbs, ArcFormat.Unconstrained), `go_to(${ivo})`, 'and its own code shows the label it wrote');
 		points.Ivo = [0, -3];
 		assert.match(look(), /Ivo 3 paces/);
 		assert.equal(mind.persona.names.resolve(ivo), ivo, 'the label names no one any more');
-		assert.equal(mind.shownSteps([{ verb: 'go_to', args: { target: 'Ivo' } }], director.verbs, 'text'), 'go_to(Ivo)');
+		assert.equal(mind.shownSteps([{ verb: 'go_to', args: { target: 'Ivo' } }], director.verbs, ArcFormat.Unconstrained), 'go_to(Ivo)');
 		director.dispose();
 	});
 
@@ -83,7 +84,7 @@ describe('what sight makes out', () => {
 		})
 			.withPriorityMindQueue({ processInterval: 0 })
 			.withIntervals({ think: Infinity })
-			.withMind({ rethinkInterval: 100, arcFormat: 'text' })
+			.withMind({ rethinkInterval: 100, arcFormat: ArcFormat.Unconstrained })
 			.withDefaultKit({ verbs: ['wait', 'say', 'go_to'] })
 			.addCharacter('Ada', { mind: { rethinkingThreshold: 0 } })
 			.connect();
@@ -279,7 +280,7 @@ describe('what sight makes out', () => {
 			const gm = director.gamemaster('Gm')!.mind!;
 			const ada = director.character('Ada')!.mind!;
 			assert.match(String(director.senses.all.sight('Gm', gm)), /\nHidden from you: 3 Tree, 1 Rock, 1 Pillar\. To work with any of them, first reply \{"tool":"find","kind":"Tree\|Rock\|Pillar"\}, before you write your steps: it names them\. Only then can you remove or use them\.$/, 'the call as a schema reply writes it');
-			gm.settings.arcFormat = 'text';
+			gm.settings.arcFormat = ArcFormat.Unconstrained;
 			assert.match(String(director.senses.all.sight('Gm', gm)), /\nHidden from you: 3 Tree, 1 Rock, 1 Pillar\. To work with any of them, first call the tool find\(kind\), before you write your Arc: it names them\. Only then can you remove or use them\.$/);
 			assert.doesNotMatch(String(director.senses.all.sight('Ada', ada)), /Hidden/);
 			assert.equal(gm.canCallTool('find'), true);

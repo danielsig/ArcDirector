@@ -78,6 +78,8 @@ export type ProvidedModel = Required<Pick<ModelSpec, 'id' | 'reasoning' | 'promp
 	 * ({@link contextPerSlot}). Asked on each thought, as a provider may learn it only once the model is loaded.
 	 */
 	slotContext:()=>number | undefined;
+	/** Whether its answers are held to a grammar on its server ({@link InferenceProvider.takesGrammar}): asked on each thought, as a server may refuse one late. */
+	takesGrammar:()=>boolean;
 	/** A decision model (Skaldic Laya, Jev): it only picks `choose` choices, so it is never the default. */
 	decision:boolean;
 	/** A decision model's System One endpoint on its server, when the server serves one. */
@@ -250,6 +252,7 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 			sampling: samplingOf(sampling, undefined),
 			contextLength: spec.contextLength,
 			slotContext: () => loaded()?.slotContext ?? (spec.contextLength && contextPerSlot(spec.contextLength, slots.maxParallel)),
+			takesGrammar: () => this.transport.takesGrammar?.(id) ?? false,
 			decision,
 			embedding: spec.embedding === true,
 			transcription: spec.transcription === true,

@@ -12,6 +12,7 @@ import { OPEN_WORLD } from '../testing/open-world.js';
 import { makesOut, makesOutHere } from './earshot.js';
 import type { RelaySpec } from './RelaysFeature.js';
 import { transcriptOf, type CueKind } from './recordings.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 /** Who holds each charm, changed as a test hands one on. */
 type Hands = { [charm:string]:string | undefined };
@@ -30,7 +31,7 @@ async function watch(extra:{ readonly [id:string]:Partial<RelaySpec> } = {}, han
 		relays[id] = { ...relays[id] ?? charm(id), ...spec } as RelaySpec;
 	}
 	const director = await new ArcDirector<string>()
-		.withMind({ arcFormat: 'text' })
+		.withMind({ arcFormat: ArcFormat.Unconstrained })
 		.withWorld({ find: (id) => id })
 		.addFake()
 		.withVerbs((v) => v.addStock())
@@ -263,7 +264,7 @@ describe('RelaysFeature', () => {
 		const points:{ [id:string]:Vec } = { Raven: [100, 0], Kell: [104, 0], Bowl: [0, 0], Aldous: [1, 0], Dawn: [8, 0], Far: [130, 0] };
 		let feed = 1;
 		const director = await new ArcDirector<string>()
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake()
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['say', 'wait'] })
@@ -325,7 +326,7 @@ describe('RelaysFeature', () => {
 	it('keeps footage: whom an eye that keeps sees, a cue each from when it came into view to when it was last seen, and events about them', async () => {
 		const points:{ [id:string]:Vec } = { Raven: [0, 0], Kell: [4, 0], Aldous: [50, 0] };
 		const director = await new ArcDirector<string>()
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake()
 			.withVerbs((v) => v.addStock())
 			.withDefaultKit({ verbs: ['say', 'wait'] })
@@ -369,7 +370,7 @@ describe('RelaysFeature', () => {
 		const at:{ [id:string]:Vec } = { Bram: [0, 0], DoorA: [1, 0], Kell: [50, 0], DoorB: [51, 0] };
 		const built = async () => {
 			const director = await new ArcDirector<string>()
-				.withMind({ arcFormat: 'text' })
+				.withMind({ arcFormat: ArcFormat.Unconstrained })
 				.withWorld({ ...OPEN_WORLD, geometry: { axes: Axes.Plane, getPose: (id) => (at[id] ? { point: at[id] } : undefined) } })
 				.addFake()
 				.withVerbs((v) => v.addStock().addStockGamemaster())

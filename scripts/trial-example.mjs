@@ -1,7 +1,7 @@
 // Example trial: does one line keep a model from opening its Arc with think()? A slice of the think-fix test.
 //
 //   node scripts/trial.mjs scripts/trial-example.mjs --fake
-//   node scripts/trial.mjs scripts/trial-example.mjs --models google/gemma-4-12b-qat --samples 4 --format text,schema --cap 4
+//   node scripts/trial.mjs scripts/trial-example.mjs --models google/gemma-4-12b-qat --samples 4 --format unconstrained,json --cap 4
 //   node scripts/trial.mjs scripts/trial-example.mjs --models google/gemma-4-12b-qat --tasks seal --resume <its out>
 const RULE = 'IMPORTANT: `think` cannot be the first verb, and never at the root: only inside an if/else block or a choose choice.';
 const HERBALIST = {

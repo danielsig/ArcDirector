@@ -67,7 +67,10 @@ export interface JudgeOptions<TEntity = unknown> {
 	toolRounds?:number;
 	/** Calls made for every case before it is asked, their answers under `Looked up for you`: `({ tools }) => tools.observe({ expr: 'others' })`. */
 	always?:(ask:JudgeAlways<TEntity>)=>void;
-	/** How it writes its verdict. Default `schema`. */
+	/**
+	 * How it writes its verdict: as free Arc text with {@link ArcFormat.Unconstrained}, else as Arc JSON held to the
+	 * verdict schema. Default {@link ArcFormat.ArcJSON}.
+	 */
 	arcFormat?:ArcFormat;
 	/**
 	 * Most tokens it reasons on one case before it answers; 0 for none. Default 256: a judge that reasons keeps to its

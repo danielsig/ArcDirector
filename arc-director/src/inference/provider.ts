@@ -96,6 +96,11 @@ export interface ChatRequest {
 	/** Keep `tools` listed with `none` on arc turns so the KV prefix stays identical. */
 	toolChoice?:ToolChoice;
 	responseFormat?:JsonSchemaResponseFormat;
+	/**
+	 * GBNF rules the answer must follow, from their rule `reply` (`replyGrammar`); reasoning is no part of the answer. A
+	 * provider whose model takes none ({@link InferenceProvider.takesGrammar}) leaves it out, and the answer is free.
+	 */
+	grammar?:string;
 	/** Overrides the model's sampling for this request, as a classifier does with `{ temperature: 0 }`. */
 	sampling?:Sampling;
 	maxTokens?:number;
@@ -162,6 +167,8 @@ export type ChatResponse = {
 	reasoningAllowance?:number;
 	/** With `topLogprobs`: the first answer token's candidates, each token (trimmed) to its log probability. */
 	logprobs?:{ [key:string]:number };
+	/** Why the server turned down the request's grammar, in its words: this reply is free, and the model is sent none from then on. */
+	grammarRefused?:string;
 };
 
 /** How a server has a model loaded: the requests it answers at once, and the tokens one of them may fill with all busy. */
@@ -260,4 +267,6 @@ export type InferenceProvider = {
 	loadedAs?(model:string):LoadedAs | undefined;
 	/** `model` is no longer configured: no model the director holds uses it. */
 	forgetModel?(model:string):void;
+	/** Whether `model`'s answers are held to a grammar here ({@link ChatRequest.grammar}), reasoning as it is set to. Asked each thought. */
+	takesGrammar?(model:string):boolean;
 };

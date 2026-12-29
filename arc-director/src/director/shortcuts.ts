@@ -8,7 +8,7 @@ import { withMOBA, withRPG, GenreFeature } from '../genre/genre.js';
 import { addWllama, getWllama } from '../inference/browser.js';
 import { addFake, getFake } from '../inference/fake.js';
 import { addSpeechEngine, getSpeechEngine } from '../inference/SpeechEngine.js';
-import { addHttp, addLMStudio, addOllama, getHttp, getLMStudio, getOllama } from '../inference/presets.js';
+import { addHttp, addLlamaCPP, addLMStudio, addOllama, getHttp, getLlamaCPP, getLMStudio, getOllama } from '../inference/presets.js';
 import { addJev, getJev } from '../inference/system-one.js';
 import { withKnowledge, KnowledgeFeature } from '../mind/KnowledgeFeature.js';
 import { withSkills, SkillsFeature } from '../mind/SkillsFeature.js';
@@ -138,6 +138,8 @@ Object.assign(ArcDirector.prototype, {
 	getLMStudio,
 	addOllama,
 	getOllama,
+	addLlamaCPP,
+	getLlamaCPP,
 	addHttp,
 	getHttp,
 	addWllama,

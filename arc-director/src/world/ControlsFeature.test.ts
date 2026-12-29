@@ -17,6 +17,7 @@ import { ControlReach, type BlockFailed, type ControlsOptions, type Operated } f
 import type { SeenObject } from '../perception/perception-types.js';
 import { getOrAdd } from '../utils/collections.js';
 import { internalsOf } from '../internals.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 /**
  * A smithy: Mira by the Forge, those of `cast` with no mind, and a gamemaster that puts controls on things. A mind
@@ -27,7 +28,7 @@ async function smithy(options:ControlsOptions<string> = {}, world:Partial<HostWo
 	const used:Operated[] = [];
 	const asked:string[] = [];
 	const director = await new ArcDirector<string>()
-		.withMind({ arcFormat: 'text' })
+		.withMind({ arcFormat: ArcFormat.Unconstrained })
 		.withPriorityMindQueue({ mayThink: () => false })
 		.addFake({ chat: async (req) => {
 			asked.push(JSON.stringify(req.messages.at(-1)));
@@ -761,7 +762,7 @@ describe('ControlsFeature\'s gate', () => {
 async function hall() {
 	const where:{ readonly [id:string]:[number, number] } = { Forge: [0, 2], Organ: [0, 12], Bell: [0, 28], Gate: [3, 0], Pillar: [-3, 0] };
 	const director = await new ArcDirector<string>()
-		.withMind({ arcFormat: 'text' })
+		.withMind({ arcFormat: ArcFormat.Unconstrained })
 		.withPriorityMindQueue({ mayThink: () => false })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 		.withVerbs((v) => v.addStock().addStockGamemaster())
@@ -834,7 +835,7 @@ describe('ControlsFeature in sight', () => {
 	it('tells no controls of things folded into a crowd', async () => {
 		const lamps:{ readonly [id:string]:[number, number] } = { Lamp1: [0, 12], Lamp2: [1, 12], Lamp3: [0, 13], Lamp4: [1, 13] };
 		const director = await new ArcDirector<string>()
-			.withMind({ arcFormat: 'text' })
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.withPriorityMindQueue({ mayThink: () => false })
 			.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 			.withVerbs((v) => v.addStock())

@@ -10,6 +10,7 @@ import type { HostWorld } from '../world/world-types.js';
 import { ArcDirector } from './ArcDirector.js';
 import type { Requirement } from './director-types.js';
 import './shortcuts.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 /** What each holder carries, by item and count. */
 type Bags = { [holder:string]:{ [item:string]:number } };
@@ -38,7 +39,7 @@ async function hall(rules:readonly Requirement[] = []) {
 		},
 	};
 	const director = await new ArcDirector<string>()
-		.withMind({ arcFormat: 'text' })
+		.withMind({ arcFormat: ArcFormat.Unconstrained })
 		.withPriorityMindQueue({ mayThink: () => false })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 		.withVerbs((v) => v.addStock().addStockGamemaster())

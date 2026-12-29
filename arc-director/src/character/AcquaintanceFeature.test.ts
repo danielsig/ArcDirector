@@ -11,6 +11,7 @@ import type { Vec } from '../world/world-types.js';
 import { AcquaintanceFeature, type AcquaintanceOptions } from './AcquaintanceFeature.js';
 import { Knows, NameBook } from './NameBook.js';
 import { internalsOf } from '../internals.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 /**
  * Ada at the origin, Bram 3 paces north of her and Cy beside him, everyone in earshot and facing `facing` (south, so
@@ -23,7 +24,7 @@ function scene(acquaintance:AcquaintanceOptions<string> | undefined, specs:{ [id
 	const others = (id:string):string[] => Object.keys(points).filter((other) => other !== id);
 	return new ArcDirector<string>()
 		.addFake(chat ? { chat } : {})
-		.withMind({ arcFormat: 'text', repairRetries: 2 })
+		.withMind({ arcFormat: ArcFormat.Unconstrained, repairRetries: 2 })
 		.withVerbs((v) => v.addStock())
 		.withDefaultKit({ verbs: ['wait', 'say'] })
 		.withWorld({ ...OPEN_WORLD, find: (id) => (points[id] ? id : undefined), geometry: { axes: Axes.Plane, getPose: (id) => ({ point: points[id] ?? [0, 0], facing: face(id) }), nearRadius: 5 }, getThings: () => Object.keys(points), getTags: () => ['character'] })

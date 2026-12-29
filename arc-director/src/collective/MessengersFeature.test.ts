@@ -12,6 +12,7 @@ import { internalsOf } from '../internals.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
 import type { Vec } from '../world/world-types.js';
 import type { MessengerEvent, MessengersOptions } from './MessengersFeature.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 /** Aldric may order Bram, of no collective of his. */
 class Fealty extends Feature<string> {
@@ -31,7 +32,7 @@ async function army(options:MessengersOptions<string> = {}) {
 	const events:MessengerEvent[] = [];
 	const near = (a:string, b:string):boolean => Math.abs(points.get(a)![0] - points.get(b)![0]) <= 5;
 	const director = await new ArcDirector<string>()
-		.withMind({ arcFormat: 'text' })
+		.withMind({ arcFormat: ArcFormat.Unconstrained })
 		.withPriorityMindQueue({ mayThink: () => false })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 		.withVerbs((v) => v.addStock().addStockCollective().addStockGamemaster())

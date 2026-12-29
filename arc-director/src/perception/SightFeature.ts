@@ -13,10 +13,10 @@ import { watchScore } from '../expr/watch-score.js';
 import { internalsOf } from '../internals.js';
 import { isRecord } from '../json.js';
 import { mindTools, type Mind } from '../mind/mind.js';
-import { NAMES_OVER_NUMBERS } from '../mind/prompt.js';
+import { NAMES_OVER_NUMBERS, toolReplyText } from '../mind/prompt.js';
 import { ownSighting, placedSightings, type Sighted } from '../mind/MindMemory.js';
 import type { MemoryRecord } from '../memory/store.js';
-import type { ArcFormat, MindEvent, ToolSpec } from '../mind/mind-types.js';
+import { ARC_FORMATS, ArcFormat, type MindEvent, type ToolSpec } from '../mind/mind-types.js';
 import { liesWithin, shapeSourceOf } from '../world/placement.js';
 import { cosToward, distance, showsFace } from '../world/vec.js';
 import { axesOf, blocksLines, clarityOf, inLineOfSight, inReach, poseOf } from '../world/lookup.js';
@@ -652,14 +652,14 @@ export class SightFeature<TEntity = unknown> extends Feature<TEntity> {
 	/**
 	 * How many of each kind `cut` holds, and how to have them named, apart for what it does not notice (`unnoticed`),
 	 * whose names it cannot know: `Hidden from you: 14 Tree. To work with any of them, first call the tool find(kind)…`;
-	 * and for what its `limit` left out, which it acts on by any name it knows: `Left out of your sight…`. Under a
-	 * schema, the call as such a reply is written, its kinds those left out: `{"tool":"find","kind":"Tree|Boulder"}`.
+	 * and for what its `limit` left out, which it acts on by any name it knows: `Left out of your sight…`. Where its
+	 * reply is held, the call as such a reply is written, its kinds those left out: `{"tool":"find","kind":"Tree|Boulder"}`.
 	 */
 	private hiddenLine(cut:readonly SeenObject[], unnoticed:readonly SeenObject[], format:ArcFormat):string {
 		const [hidden, left] = partition(cut, (o) => unnoticed.includes(o));
 		const counted = (list:readonly SeenObject[]):string => [...countBy(list, kindOf)].map(([kind, n]) => `${n} ${upperFirst(kind)}`).join(', ');
-		const call = (list:readonly SeenObject[]):string => (format === 'schema'
-			? `first reply ${JSON.stringify({ tool: 'find', kind: uniq(list.map(kindOf)).map(upperFirst).join('|') })}, before you write your steps`
+		const call = (list:readonly SeenObject[]):string => (ARC_FORMATS[format].isHeld
+			? `first reply ${toolReplyText('find', { kind: uniq(list.map(kindOf)).map(upperFirst).join('|') }, format)}, before you write your ${format === ArcFormat.ArcJSON ? 'steps' : 'Arc'}`
 			: 'first call the tool find(kind), before you write your Arc');
 		return compact([
 			hidden.length > 0 ? `Hidden from you: ${counted(hidden)}. To work with any of them, ${call(hidden)}: it names them. Only then can you remove or use them.` : undefined,

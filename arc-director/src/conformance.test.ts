@@ -7,6 +7,7 @@ import { formatArc } from './arc/arc-format.js';
 import type { ArcResult } from './arc/arc-types.js';
 import type { ArgConstraint, ArgPath } from './arc/constraints.js';
 import { runArc } from './arc/arc-machine.js';
+import { replyGrammar } from './arc/reply-grammar.js';
 import { replySchema } from './arc/schema.js';
 import { STOCK_VERB_DEFS, VerbRegistry } from './arc/stock-verbs.js';
 import { validateArc } from './arc/validate.js';
@@ -17,10 +18,10 @@ import type { CatalogInputs } from './expr/natives.js';
 import { round } from './utils/numbers.js';
 
 /**
- * The conformance corpus: what the arc text, its JSON, the watch language, verb constraints and the runner mean, as
- * JSON files. Each file holds its rows' inputs and what they give; a row is added by writing its inputs, and
- * `UPDATE_SNAPSHOTS=1` fills in the rest (after a look at what changed). Prompts are pinned beside it, in
- * `prompt-snapshots/`. The files sit beside this file's source.
+ * The conformance corpus: what the arc text, its JSON, its reply schema and grammar, the watch language, verb
+ * constraints and the runner mean, as JSON files. Each file holds its rows' inputs and what they give; a row is added
+ * by writing its inputs, and `UPDATE_SNAPSHOTS=1` fills in the rest (after a look at what changed). Prompts are pinned
+ * beside it, in `prompt-snapshots/`. The files sit beside this file's source.
  */
 const CORPUS = fileURLToPath(new URL('../src/conformance/', import.meta.url));
 const UPDATE = process.env.UPDATE_SNAPSHOTS === '1';
@@ -130,6 +131,10 @@ describe('conformance corpus', () => {
 
 	it('schemas: the reply schema for the stock verbs, with each row\'s constraints', async () => {
 		await corpus<{ constrain:Constrain }, { schema:unknown }>('schemas', ({ constrain }) => ({ schema: replySchema(verbs(constrain)) }), ['constrain']);
+	});
+
+	it('grammars: the reply grammar for the stock verbs, with each row\'s constraints, a rule a line', async () => {
+		await corpus<{ constrain:Constrain }, { grammar:string[] }>('grammars', ({ constrain }) => ({ grammar: replyGrammar(verbs(constrain)).trimEnd().split('\n') }), ['constrain']);
 	});
 
 	it('exprs: what a watch expression is worth in a fixed world, and its truth score, or why it is refused', async () => {

@@ -10,6 +10,7 @@ import { JudgeCase } from './JudgeCase.js';
 import type { JudgeAsk, JudgeOptions, JudgeToolSpec } from './judge-types.js';
 import { judgeVerbs, type JudgeVerb } from './judge-verbs.js';
 import { ThoughtReason } from '../think/scheduler.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 /** One thing a judge asked a runner to do, not yet seen done: what, and where. */
 export interface OpenFix {
@@ -246,7 +247,7 @@ export abstract class JudgeFeature<TEntity = unknown, TOptions extends JudgeOpti
 			reasoningBudget: options.reasoningBudget ?? DEFAULT_REASONING_BUDGET,
 			reasoningWrapUpAt: options.reasoningWrapUpAt ?? DEFAULT_REASONING_WRAP_UP_AT,
 			reasoningWrapUpLine: options.reasoningWrapUpLine ?? DEFAULT_REASONING_WRAP_UP_LINE,
-			format: options.arcFormat ?? 'schema',
+			format: options.arcFormat === ArcFormat.Unconstrained ? ArcFormat.Unconstrained : ArcFormat.ArcJSON,
 			run,
 			priority: this.priority,
 			signal: question.signal,

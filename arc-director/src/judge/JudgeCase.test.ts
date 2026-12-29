@@ -8,6 +8,7 @@ import type { ThoughtEvent } from '../mind/mind-types.js';
 import '../director/shortcuts.js';
 import { JudgeCase } from './JudgeCase.js';
 import { judgeVerbs } from './judge-verbs.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 describe('JudgeCase', () => {
 	it('takes its model before every thought of the gamemaster it judges, and of any gamemaster', async () => {
@@ -26,7 +27,7 @@ describe('JudgeCase', () => {
 		const verbs = judgeVerbs(['approve']);
 		for (const id of ['Keeper', 'Warden']) {
 			const lens = director.gamemaster(id)!.mind;
-			await new JudgeCase({ lens, ask: { runner: director.gamemaster(id)! }, system: 'You judge.', body: [], question: 'Well?', verbs, tools: {}, toolRounds: 0, reasoningBudget: 0, format: 'schema', run, priority: 0, judging: { judge: 'Guard', kind: 'guard', runner: id } }).decide();
+			await new JudgeCase({ lens, ask: { runner: director.gamemaster(id)! }, system: 'You judge.', body: [], question: 'Well?', verbs, tools: {}, toolRounds: 0, reasoningBudget: 0, format: ArcFormat.ArcJSON, run, priority: 0, judging: { judge: 'Guard', kind: 'guard', runner: id } }).decide();
 		}
 		assert.deepEqual(claims.map((claim) => claim?.precedence), [4, GAMEMASTER_PRECEDENCE + 1]);
 	});
@@ -45,7 +46,7 @@ describe('JudgeCase', () => {
 		});
 		const events:ThoughtEvent[] = [];
 		const keeper = director.gamemaster('Keeper')!;
-		await new JudgeCase({ lens: keeper.mind, ask: { runner: keeper }, system: 'You judge.', body: [], question: 'Well?', verbs: judgeVerbs(['approve']), tools: {}, toolRounds: 0, reasoningBudget: 0, format: 'schema', run, priority: 0, judging: { judge: 'Guard', kind: 'guard', runner: 'Keeper' }, watch: (event) => events.push(event) }).decide();
+		await new JudgeCase({ lens: keeper.mind, ask: { runner: keeper }, system: 'You judge.', body: [], question: 'Well?', verbs: judgeVerbs(['approve']), tools: {}, toolRounds: 0, reasoningBudget: 0, format: ArcFormat.ArcJSON, run, priority: 0, judging: { judge: 'Guard', kind: 'guard', runner: 'Keeper' }, watch: (event) => events.push(event) }).decide();
 		assert.equal(requests[0].thread, 'Guard (guard of Keeper)');
 		assert.deepEqual(events.map((event) => event.kind), ['start', 'reply', 'end']);
 		assert.deepEqual(events[0], { kind: 'start', who: 'Guard (guard of Keeper)', why: 'Well?', judging: { judge: 'Guard', kind: 'guard', runner: 'Keeper' } });
@@ -71,7 +72,7 @@ describe('JudgeCase', () => {
 		} });
 		const keeper = director.gamemaster('Keeper')!;
 		const tools = { look: tool('look', true), picture: tool('picture', false) };
-		await new JudgeCase({ lens: keeper.mind, ask: { runner: keeper }, system: 'You judge.', body: [], question: 'Well?', verbs: judgeVerbs(['approve']), tools, always: (calls) => calls.picture().look(), toolRounds: 1, reasoningBudget: 0, format: 'schema', run, priority: 0, judging: { judge: 'Guard', kind: 'guard', runner: 'Keeper' } }).decide();
+		await new JudgeCase({ lens: keeper.mind, ask: { runner: keeper }, system: 'You judge.', body: [], question: 'Well?', verbs: judgeVerbs(['approve']), tools, always: (calls) => calls.picture().look(), toolRounds: 1, reasoningBudget: 0, format: ArcFormat.ArcJSON, run, priority: 0, judging: { judge: 'Guard', kind: 'guard', runner: 'Keeper' } }).decide();
 		assert.deepEqual(called, ['look']);
 		assert.match(JSON.stringify(requests[0].responseFormat), /"look"/);
 		assert.doesNotMatch(JSON.stringify(requests[0].responseFormat), /"picture"/);
@@ -92,7 +93,7 @@ describe('JudgeCase', () => {
 			return 'seen';
 		} };
 		const keeper = director.gamemaster('Keeper')!;
-		const verdict = await new JudgeCase({ lens: keeper.mind, ask: { runner: keeper }, system: 'You judge.', body: [], question: 'Well?', verbs: judgeVerbs(['approve']), tools: { look }, toolRounds: 3, reasoningBudget: 0, format: 'schema', run, priority: 0, judging: { judge: 'Guard', kind: 'guard', runner: 'Keeper' } }).decide();
+		const verdict = await new JudgeCase({ lens: keeper.mind, ask: { runner: keeper }, system: 'You judge.', body: [], question: 'Well?', verbs: judgeVerbs(['approve']), tools: { look }, toolRounds: 3, reasoningBudget: 0, format: ArcFormat.ArcJSON, run, priority: 0, judging: { judge: 'Guard', kind: 'guard', runner: 'Keeper' } }).decide();
 		assert.deepEqual(called, [{ from: 'west' }]);
 		assert.deepEqual(verdict?.map((step) => step.verb), ['approve']);
 	});

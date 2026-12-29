@@ -110,7 +110,7 @@ export function addModels<TEntity>(director:ArcDirector<TEntity>, p:Prefs = pref
 	)
 		// The Llama app's server holds the minds' roles while they think on it, and none once they no longer do; it speaks
 		// wherever they think, and hears on an engine of its own ({@link serverHearing}).
-		.if(Object.keys(llama.models ?? {}).length > 0 || !!director.getHttp(llama.name), (d) => d.addHttp(llama))
+		.if(Object.keys(llama.models ?? {}).length > 0 || !!director.getLlamaCPP(llama.name), (d) => d.addLlamaCPP(llama))
 		.if(!!speech.hearing || !!director.getSpeechEngine(HEARING), (d) => d.addSpeechEngine(serverHearing(llama.baseURL!, speech.hearing)))
 		.withMind({ offerAppendedCommands: queuesOrders(models.main.id) });
 	// Each server the player added is its own provider, holding the minds' roles while they think on it.

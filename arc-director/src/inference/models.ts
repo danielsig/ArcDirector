@@ -129,12 +129,15 @@ export function alwaysReasons(id:string):boolean {
 	return /qwq|qwen3.*thinking/i.test(id);
 }
 
-/** How a template marks reasoning: what opens and closes it, and the whole of it around `text` (`''` for empty reasoning). */
-export type ReasoningTags = { open:string; close:string; reasoning:(text:string)=>string };
+/**
+ * How a template marks reasoning: what opens and closes it, and the whole of it around `text` (`''` for empty reasoning).
+ * `tokens`: the one token that opens it and the one that closes it, where each is one token of the family's vocabulary.
+ */
+export type ReasoningTags = { open:string; close:string; reasoning:(text:string)=>string; tokens?:{ open:string; close:string } };
 
-/** `<name>` tags, which Qwen3, QwQ, DeepSeek R1 and Phi-4 reasoning write their reasoning in. */
+/** `<name>` tags, which Qwen3, QwQ, DeepSeek R1 and Phi-4 reasoning write their reasoning in; `<think>` and `</think>` are one token each. */
 export function reasoningTags(name = 'think'):ReasoningTags {
-	return { open: `<${name}>`, close: `</${name}>`, reasoning: (text) => `<${name}>\n${text}\n</${name}>\n\n` };
+	return { open: `<${name}>`, close: `</${name}>`, reasoning: (text) => `<${name}>\n${text}\n</${name}>\n\n`, ...name === 'think' ? { tokens: { open: '<think>', close: '</think>' } } : {} };
 }
 
 /**
@@ -143,13 +146,32 @@ export function reasoningTags(name = 'think'):ReasoningTags {
  * answer's own header, which the model writes. First match on a model id wins.
  */
 const REASONING_TAGS:{ match:RegExp; tags:ReasoningTags }[] = [
-	{ match: /gemma-?4/i, tags: { open: '<|channel>thought', close: '<channel|>', reasoning: (text) => `<|channel>thought\n${text && `${text}\n`}<channel|>` } },
+	{ match: /gemma-?4/i, tags: { open: '<|channel>thought', close: '<channel|>', reasoning: (text) => `<|channel>thought\n${text && `${text}\n`}<channel|>`, tokens: { open: '<|channel>', close: '<channel|>' } } },
 	{ match: /gpt-oss|harmony/i, tags: { open: '<|channel|>analysis<|message|>', close: '<|end|>', reasoning: (text) => `<|channel|>analysis<|message|>${text}<|end|>` } },
 	{ match: /muse/i, tags: { open: '<|start|>assistant to=self<|message|>', close: '<|eom|>', reasoning: (text) => ` to=self<|message|>${text}<|eom|>` } },
 ];
 
 /** Every family's reasoning tags, `<think>` last: what a template is searched for, and what shown reasoning is cleaned of. */
 export const FAMILY_TAGS:ReasoningTags[] = [...REASONING_TAGS.map((row) => row.tags), reasoningTags()];
+
+/**
+ * The GBNF that lets `id`'s reasoning through ahead of an answer held to a grammar: its block, optional, from the token that
+ * opens it to the one that closes it, any tokens between. Undefined where no rule can: a family whose reasoning ends in
+ * several tokens (Harmony, Muse), or a template that opens the block itself ({@link alwaysReasons}), so the model
+ * starts inside it.
+ */
+export function reasoningGrammar(id:string):string | undefined {
+	const { tokens } = reasoningTagsOf(id);
+	return tokens && !alwaysReasons(id) ? `(${tokens.open} !${tokens.close}* ${tokens.close})?` : undefined;
+}
+
+/**
+ * Whether `id` is known by its name to reason in tags: a family with tags of its own (Gemma 4, Harmony, Muse), or one
+ * that writes `<think>` (Qwen3, QwQ).
+ */
+export function reasonsInTags(id:string):boolean {
+	return REASONING_TAGS.some((row) => row.match.test(id)) || isReasoningModel(id) || alwaysReasons(id);
+}
 
 /** How `id`'s family writes reasoning: for when its template cannot be read. */
 export function reasoningTagsOf(id:string):ReasoningTags {

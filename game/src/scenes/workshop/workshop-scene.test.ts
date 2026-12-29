@@ -1,7 +1,7 @@
 import { Game, yawToForward, type GameObject } from '@arc-director/kindling';
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
-import { Tiling, ArcDirector, findRoute, parseArcText, pointGoal, showNamingText, type Gamemaster, type ModelProvider, type ThoughtEvent } from 'arc-director';
+import { Tiling, ArcDirector, ArcFormat, findRoute, parseArcText, pointGoal, showNamingText, type Gamemaster, type ModelProvider, type ThoughtEvent } from 'arc-director';
 import { PlayerInput } from '../../characters/PlayerInput';
 import { GameHost } from '../../director/adapter';
 import { ArenaSim } from '../../director/ArenaSim';
@@ -49,7 +49,7 @@ async function workshop({ chat = () => 'pass()', embodied = false }:{ chat?:()=>
 	} });
 	// Its models are the fake's alone: no skills found by meaning.
 	Object.assign(director, { addProvider: () => director, addLMStudio: () => director });
-	host.bind(scene.direct(host, host.configure(director).withMind({ arcFormat: 'text' })));
+	host.bind(scene.direct(host, host.configure(director).withMind({ arcFormat: ArcFormat.Unconstrained })));
 	systems.addComponent(DirectorPulse, { director: host });
 	world.add(systems);
 	if (!embodied) {

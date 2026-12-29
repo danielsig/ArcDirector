@@ -17,6 +17,7 @@ import type { LandPlan } from './LandPlan.js';
 import type { LandSurveyOptions } from './LandSurvey.js';
 import { range, uniq } from '../utils/collections.js';
 import { clamp } from '../utils/numbers.js';
+import { ArcFormat } from '../mind/mind-types.js';
 
 const LAND:LandSurveyOptions = {
 	seed: 3,
@@ -46,7 +47,7 @@ async function land(save?:DirectorJSON, options = LAND) {
 	// Anywhere will do: the plan's land lies past the scene's grid.
 	const craft = Object.assign(new SceneWorldbuilding(world, { kinds: { Bench: { type: 'thing' }, Hedge: { type: 'thing', line: { stops: [Travel.All] } } } }), { getGroundFacts: ground, getGround: () => 'meadow', settle: () => undefined });
 	const director = await new ArcDirector<string>()
-		.withMind({ arcFormat: 'text', rethinkingThreshold: 0 })
+		.withMind({ arcFormat: ArcFormat.Unconstrained, rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake({ chat: async () => ({ content: 'wait()', toolCalls: [] }) })
 		.withVerbs((v) => v.addStock().addStockGamemaster())

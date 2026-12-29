@@ -14,7 +14,7 @@ import { Axes } from './world/axes.js';
 import './director/shortcuts.js';
 import { FakeProvider } from './inference/fake.js';
 import type { ChatContent, ChatRequest, ChatResponse } from './inference/provider.js';
-import type { ArcFormat } from './mind/mind-types.js';
+import { ARC_FORMATS, ArcFormat } from './mind/mind-types.js';
 import type { PromptStyle } from './mind/prompt.js';
 import { TalkInstructions } from './mind/talk.js';
 import { playScenario, type Scenario } from './scenario/play.js';
@@ -39,6 +39,9 @@ function matchesSnapshot(name:string, text:string):void {
 	assert.ok(existsSync(file), `no snapshot ${name}: run with UPDATE_SNAPSHOTS=1`);
 	assert.equal(text, readFileSync(file, 'utf8'), `prompt ${name} changed`);
 }
+
+/** Each format's word in a snapshot's name. */
+const FORMAT_WORDS:{ readonly [format in ArcFormat]:string } = { [ArcFormat.ArcText]: 'arc-text', [ArcFormat.ArcJSON]: 'arc-json', [ArcFormat.Unconstrained]: 'unconstrained' };
 
 /** A message's content as the model reads it; an image by its hash. */
 function contentText(content:ChatContent | undefined):string {
@@ -96,11 +99,11 @@ class Sent {
 /** What the fake model writes for one thought request: Arc text, or tool calls. */
 type Reply = string | { tools:{ [key:string]:{ [key:string]:unknown } } } | ChatResponse;
 
-/** Stock verbs, to write an Arc as JSON for a model writing `json` or `schema`. */
+/** Stock verbs, to write an Arc as JSON for a model writing Arc JSON. */
 const VERBS = new VerbRegistry().addAll(STOCK_VERB_DEFS).addAll(STOCK_COLLECTIVE_VERB_DEFS);
 
 /**
- * A fake model on its own server that sees (so `see_map` is offered), writing `replies` in turn for a mind's requests
+ * A fake model on its own server that sees (so `see_map` is offered) and takes a grammar, writing `replies` in turn for a mind's requests
  * (its thoughts, the landmarks' names), the last again after; a System One pick gets `A`, anything else `{}`. Each
  * request is written down as it comes.
  */
@@ -113,7 +116,7 @@ function scriptedModel<TEntity>(format:ArcFormat, style:PromptStyle, replies:Rep
 				? { content: undefined, toolCalls: Object.entries(reply.tools).map(([name, args]) => ({ id: `call${++calls}`, name, arguments: JSON.stringify(args) })) }
 				: reply;
 		}
-		if (format === 'text') {
+		if (ARC_FORMATS[format].isText) {
 			return { content: reply, toolCalls: [] };
 		}
 		// A tool written in the reply's own JSON, or an Arc.
@@ -128,7 +131,7 @@ function scriptedModel<TEntity>(format:ArcFormat, style:PromptStyle, replies:Rep
 	};
 	return (director) => director
 		.withMind({ arcFormat: format })
-		.addFake({ chat, vision: true, models: { main: { id: 'fake', prompt: style } } });
+		.addFake({ chat, vision: true, takesGrammar: true, models: { main: { id: 'fake', prompt: style } } });
 }
 
 /**
@@ -171,13 +174,18 @@ const MARKETPLACE:Scenario = {
 	done: () => false,
 };
 
-/** The first thought looks everything up (as tool calls, or written in the reply), then sets a law; the second says a line no one can hear, then trades. */
+/**
+ * The first thought looks everything up (as tool calls, written in the reply, or as the reply), then sets a law; the
+ * second says a line no one can hear, then trades.
+ */
 function marketplaceReplies(format:ArcFormat):Reply[] {
-	const lookUps:Reply[] = format === 'text'
-		? [{ tools: { recall: { query: 'salt' }, observe: { expr: 'others' }, earshot: {}, see_map: {} } }, 'recall(query=Candle)']
-		: ['{"tool":"recall","query":"salt"}', '{"tool":"observe","expr":"others"}'];
+	const lookUps:{ readonly [format in ArcFormat]:Reply[] } = {
+		[ArcFormat.Unconstrained]: [{ tools: { recall: { query: 'salt' }, observe: { expr: 'others' }, earshot: {}, see_map: {} } }, 'recall(query=Candle)'],
+		[ArcFormat.ArcText]: ['recall(query="salt")', 'observe(expr="others")'],
+		[ArcFormat.ArcJSON]: ['{"tool":"recall","query":"salt"}', '{"tool":"observe","expr":"others"}'],
+	};
 	return [
-		...lookUps,
+		...lookUps[format],
 		'law(name=flee, watch=me.hp < 3, arc=go_to(target=Well)) && examine(target=Well)',
 		'say(to=Odo, text="Come here")',
 		'offer(to=Bram, give={"gold":3}, get={"Candle":1})',
@@ -261,7 +269,7 @@ async function controlsGamemaster(format:ArcFormat):Promise<string> {
 	const built = await director(format, ['wait(seconds=1)'], sent)
 		.withVerbs((v) => v.addStockGamemaster().add('heal', { args: { target: 'id' }, help: 'heals someone', runner: Character }).add('gallop', { help: 'gallops', runner: Character }))
 		.withWorldbuilding(new SceneWorldbuilding(world, { kinds: { Bench: { type: 'thing' } } }))
-		.withControls({ kinds: { toggle: { holds: 'switch', help: 'a toggle, on or off' }, hack: { args: { name: 'string', arc: 'arc' }, help: 'a lock to pick', press: (press) => press.run() } }, actions: { make_gear: { help: 'makes a Gear beside the thing', run: () => ({ ok: true }) } }, ...format === 'text' ? { layoutWriter: {} } : {} })
+		.withControls({ kinds: { toggle: { holds: 'switch', help: 'a toggle, on or off' }, hack: { args: { name: 'string', arc: 'arc' }, help: 'a lock to pick', press: (press) => press.run() } }, actions: { make_gear: { help: 'makes a Gear beside the thing', run: () => ({ ok: true }) } }, ...ARC_FORMATS[format].isText ? { layoutWriter: {} } : {} })
 		.withWorld(world)
 		.addGuard({ id: 'Guard', on: [] })
 		.addGamemaster('Gamemaster', { mind: { rethinkingThreshold: 0, skipStrategic: true } })
@@ -278,7 +286,7 @@ async function controlsGamemaster(format:ArcFormat):Promise<string> {
 /** What a smith sees of a Press at work: a slider, a value of the game's it only reads, and the button whose block it runs; and an Organ across the room, at a glance. */
 async function controlsCharacter():Promise<string> {
 	const sent = new Sent();
-	const built = await director('text', ['wait(seconds=1)'], sent)
+	const built = await director(ArcFormat.Unconstrained, ['wait(seconds=1)'], sent)
 		.withVerbs((v) => v.add('grind', { help: 'grinds what is in it', seen: 'grinding', handler: (call) => call.wait(60) }))
 		.withControls()
 		.withWorld({ find: (id) => id, getFields: (id) => (id === 'Press' ? { floor: 2 } : undefined) })
@@ -309,7 +317,7 @@ async function landScene(naming:'model' | 'pins', replies:Reply[], isAfter = fal
 		// The plan's land lies past the scene's grid, where it puts things anyway.
 		settle: () => undefined,
 	});
-	const built = await director('text', replies, sent)
+	const built = await director(ArcFormat.Unconstrained, replies, sent)
 		.withVerbs((v) => v.addStockGamemaster())
 		.withWorldbuilding(craft, { land: { seed: 1, borders: { wall: { help: 'runs round its edge, with gates where roads cross' }, fence: { help: 'runs round its edge, with gates where roads cross' }, cliff: {} }, lines: {
 			road: { carries: [Travel.Walk], formation: Formation.Walkway, help: 'a way to walk; through a border it makes a gate, across a river a bridge' },
@@ -344,7 +352,7 @@ async function judgedScene(dress:(scene:ArcDirector<string>)=>ArcDirector<string
 	const craft = new SceneWorldbuilding(world, { places: [{ id: 'Field', kind: 'lot', width: 20, depth: 20, isBuildable: true, at: [0, 0] }], kinds: { Bench: { type: 'thing' } } });
 	let isBuilt = false;
 	const scene = await dress(new ArcDirector<string>()
-		.withMind({ arcFormat: 'text', rethinkInterval: 0, rethinkingThreshold: 0 })
+		.withMind({ arcFormat: ArcFormat.Unconstrained, rethinkInterval: 0, rethinkingThreshold: 0 })
 		.withIntervals({ watch: 0, think: 0 })
 		.addFake({ chat: (req) => {
 			if (req.thread === 'Gamemaster') {
@@ -374,32 +382,32 @@ async function judgedScene(dress:(scene:ArcDirector<string>)=>ArcDirector<string
 }
 
 describe('prompt snapshots', () => {
-	for (const [format, style] of [['text', 'full'], ['json', 'full'], ['schema', 'full'], ['schema', 'compact']] as const) {
+	for (const [format, style] of [[ArcFormat.Unconstrained, 'full'], [ArcFormat.ArcText, 'full'], [ArcFormat.ArcJSON, 'full'], [ArcFormat.ArcJSON, 'compact']] as const) {
 		it(`a character with everything on, ${format} ${style}`, async () => {
 			const sent = new Sent();
 			await playScenario(MARKETPLACE, scriptedModel(format, style, marketplaceReplies(format), sent));
-			matchesSnapshot(`marketplace-${format}-${style}`, String(sent));
+			matchesSnapshot(`marketplace-${FORMAT_WORDS[format]}-${style}`, String(sent));
 		});
 	}
 
-	for (const [format, style] of [['text', 'full'], ['schema', 'compact']] as const) {
+	for (const [format, style] of [[ArcFormat.Unconstrained, 'full'], [ArcFormat.ArcJSON, 'compact']] as const) {
 		it(`a collective and its roster, ${format} ${style}`, async () => {
 			const sent = new Sent();
 			await playScenario(SQUAD, scriptedModel(format, style, ['command(who=units.filter("Scout"), arc=go_to(target=Raider))'], sent));
-			matchesSnapshot(`squad-${format}-${style}`, String(sent));
+			matchesSnapshot(`squad-${FORMAT_WORDS[format]}-${style}`, String(sent));
 		});
 	}
 
 	it('an RTS commander', async () => {
 		const sent = new Sent();
-		await playScenario(VILLAGE, scriptedModel('text', 'full', ['gather(from=Wood)'], sent));
-		matchesSnapshot('village-text-full', String(sent));
+		await playScenario(VILLAGE, scriptedModel(ArcFormat.Unconstrained, 'full', ['gather(from=Wood)'], sent));
+		matchesSnapshot('village-unconstrained-full', String(sent));
 	});
 
-	for (const format of ['text', 'schema'] as const) {
+	for (const format of [ArcFormat.Unconstrained, ArcFormat.ArcJSON]) {
 		it(`the strategic pass, ${format}`, async () => {
 			const sent = new Sent();
-			const goals = format === 'text' ? 'set_goal(text="Guard the Well", priority=2)' : { content: '{"goals":[{"text":"Guard the Well","priority":2}]}', toolCalls: [] };
+			const goals = ARC_FORMATS[format].isText ? 'set_goal(text="Guard the Well", priority=2)' : { content: '{"goals":[{"text":"Guard the Well","priority":2}]}', toolCalls: [] };
 			const built = await director(format, [goals, 'go_to(target=EastGate)'], sent)
 				.addCharacter('Guard', { mind: { rethinkingThreshold: 0 }, identity: { role: 'Gate guard', traits: ['dutiful'] }, goals: [{ text: 'Keep the gate', priority: 1 }] })
 				.connect();
@@ -408,13 +416,13 @@ describe('prompt snapshots', () => {
 			await waitFor(() => sent.count >= 2);
 			await sleep(10);
 			built.dispose();
-			matchesSnapshot(`strategic-${format}`, String(sent));
+			matchesSnapshot(`strategic-${FORMAT_WORDS[format]}`, String(sent));
 		});
 	}
 
 	it('repairs: a bad reply, part of one, reasoning cut short, and the same Arc again', async () => {
 		const sent = new Sent();
-		const built = await director('text', [
+		const built = await director(ArcFormat.Unconstrained, [
 			'jump(target=Well)',
 			'say(text="Wait for me") ; law(name=hide, watch=me.hp < < 3, arc=wait(seconds=1))',
 			{ content: undefined, reasoning: 'The Well is near. I should look at it', truncated: true, toolCalls: [] },
@@ -434,13 +442,13 @@ describe('prompt snapshots', () => {
 		built.tick(1);
 		await waitFor(() => sent.count >= 6 && !queue.isThinking('Guard'));
 		built.dispose();
-		matchesSnapshot('repairs-text', String(sent));
+		matchesSnapshot('repairs-unconstrained', String(sent));
 	});
 
 	// Merged, a second thought's reply keeps the step the loop is on.
 	it('a second thought while a loop runs', async () => {
 		const sent = new Sent();
-		const built = await director('schema', ['loop(arc=go_to(target=EastGate) && go_to(target=Well))', 'examine(target=Well)'], sent)
+		const built = await director(ArcFormat.ArcJSON, ['loop(arc=go_to(target=EastGate) && go_to(target=Well))', 'examine(target=Well)'], sent)
 			.onVerb((call) => (call.verb === 'go_to' ? new Promise(() => undefined) : { status: 'ok', verb: call.verb }))
 			.addCharacter('Guard', { mind: { rethinkingThreshold: 0, skipStrategic: true }, identity: { role: 'Gate guard' } })
 			.connect();
@@ -453,12 +461,12 @@ describe('prompt snapshots', () => {
 		built.tick(1);
 		await waitFor(() => sent.count >= 2 && !queue.isThinking('Guard'));
 		built.dispose();
-		matchesSnapshot('replace-schema', String(sent));
+		matchesSnapshot('replace-arc-json', String(sent));
 	});
 
 	it('a quest: its holder thinks with its line under the goals', async () => {
 		const sent = new Sent();
-		const built = await director('text', ['go_to(target=EastGate)'], sent)
+		const built = await director(ArcFormat.Unconstrained, ['go_to(target=EastGate)'], sent)
 			// Its quest's steps and endings ask who is near what and who has what: a world that measures and holds, though it places no one and no one holds anything.
 			.withWorld({ find: (id) => id, geometry: { axes: Axes.Plane, getPose: () => undefined, nearRadius: 2 }, getInventory: () => undefined })
 			.withVerbs((v) => v.addStockGamemaster())
@@ -486,7 +494,7 @@ describe('prompt snapshots', () => {
 		built.tick(1);
 		await waitFor(() => sent.count >= 1 && !built.queue!.isThinking('Guard'));
 		built.dispose();
-		matchesSnapshot('quest-text', String(sent));
+		matchesSnapshot('quest-unconstrained', String(sent));
 	});
 
 	it('a gamemaster that builds: its places, the kinds it spawns, its dials, and the items it makes', async () => {
@@ -501,7 +509,7 @@ describe('prompt snapshots', () => {
 			},
 			dials: { wolf_hp: { min: 10, max: 80, value: 40, help: 'how hard wolves are to kill' }, weather: { options: ['clear', 'storm'], value: 'clear' }, night_wolves: { value: false } },
 		});
-		const built = await director('text', ['spawn(Bench, from=Well, toward=north, distance=3)'], sent)
+		const built = await director(ArcFormat.Unconstrained, ['spawn(Bench, from=Well, toward=north, distance=3)'], sent)
 			.withVerbs((v) => v.addStockGamemaster().add('hurt', { args: { target: 'id', amount: 'number' }, help: 'takes that many hit points from them', channels: Channel.None }))
 			.withWorldbuilding(craft)
 			.withItemBehaviors({}, { makeItemKind: () => ({ ok: true }) })
@@ -517,17 +525,17 @@ describe('prompt snapshots', () => {
 		built.tick(1);
 		await waitFor(() => sent.count >= 1 && !built.queue!.isThinking('Gamemaster'));
 		built.dispose();
-		matchesSnapshot('gamemaster-text', String(sent));
+		matchesSnapshot('gamemaster-unconstrained', String(sent));
 	});
 
-	for (const format of ['text', 'schema'] as const) {
+	for (const format of [ArcFormat.Unconstrained, ArcFormat.ArcJSON]) {
 		it(`a gamemaster that puts controls on things, with the game's own kinds and actions, ${format}`, async () => {
-			matchesSnapshot(format === 'text' ? 'controls-text' : 'controls-schema', [await controlsGamemaster(format), ...format === 'text' ? [await controlsCharacter()] : []].join('\n'));
+			matchesSnapshot(`controls-${FORMAT_WORDS[format]}`, [await controlsGamemaster(format), ...ARC_FORMATS[format].isText ? [await controlsCharacter()] : []].join('\n'));
 		});
 	}
 
 	it('a gamemaster that lays out land: its landmarks and land kinds, in place of spots', async () => {
-		matchesSnapshot('land-text', await landScene('pins', ['zone(Oakham, kind=town, at=Pin1, size=small)']));
+		matchesSnapshot('land-unconstrained', await landScene('pins', ['zone(Oakham, kind=town, at=Pin1, size=small)']));
 	});
 
 	it('a gamemaster that laid out a town: its lots, each with a stock thing', async () => {
@@ -541,7 +549,7 @@ describe('prompt snapshots', () => {
 
 	it('System One: the choice question, and a chat model asked to pick', async () => {
 		const sent = new Sent();
-		const scene = director('text', ['wait(seconds=1)'], sent);
+		const scene = director(ArcFormat.Unconstrained, ['wait(seconds=1)'], sent);
 		scene.getFake()!.addModel('decider', 'fake');
 		const built = await scene
 			.addCharacter('Sentry', { systemOne: 'decider', routine: { arc: 'choose("Keep the gate") {\n\thold: wait(seconds=1)\n\tpatrol: go_to(target=EastGate)\n}' } })

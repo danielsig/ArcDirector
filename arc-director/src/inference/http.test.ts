@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { MODEL_TIERS, ReasoningOff } from './models.js';
 import { fromWav, secondsOf, toWav } from './speech-audio.js';
 import { HttpProvider, loadConfigFits, parseChatTimings, type ModelSettings } from './http.js';
-import { lmStudioConfig } from './presets.js';
+import { LLAMA_CPP_URL, llamaCPPConfig, lmStudioConfig } from './presets.js';
 import { cleanReasoning, loops, stripTemplateTokens } from './wire-formats.js';
 import { ChatSystemOne, JevSystemOne, ModelSystemOne } from './system-one.js';
 import { RefusedRequestError, type ChatDelta, type ChatRequest, type ChatResponse } from './provider.js';
@@ -165,6 +165,13 @@ describe('HttpProvider reasoning', () => {
 		assert.equal(messages.find((m) => m.role === 'user')?.content, 'pong');
 		assert.equal(messages.at(-1)?.role, 'assistant');
 		assert.equal(messages.at(-1)?.content, '<think>\n\n</think>\n\n');
+	});
+
+	it('sends an assistant turn with no words and no tool calls as empty content', async () => {
+		const messages = [{ role: 'user' as const, content: 'ping' }, { role: 'assistant' as const }, { role: 'user' as const, content: 'pong' }];
+		const body = await captureBody({}, 'some-model', undefined, { messages });
+		const sent = body.messages as Array<{ role?:string; content?:string }>;
+		assert.equal(sent.find((m) => m.role === 'assistant')?.content, '');
 	});
 
 	it('reports the prepared body before the HTTP send', async () => {
@@ -2170,5 +2177,113 @@ describe('HttpProvider speech', () => {
 			status = failed;
 			await assert.rejects(provider.speak({ model: 'kokoro', text: 'Hi.' }), (err) => !(err instanceof RefusedRequestError));
 		}
+	});
+});
+
+describe('HttpProvider grammar', () => {
+	const GRAMMAR = 'reply ::= "wait()"\n';
+
+	/** A llama.cpp-like server that answers every chat with `wait()`, each body it was sent in `bodies`, and refuses a grammar once when `refuses`. */
+	function grammarServer(bodies:{ [key:string]:unknown }[], { refuses = false } = {}):typeof fetch {
+		let refused = false;
+		return async (input, init) => {
+			const url = String(input);
+			if (!url.endsWith('/chat/completions')) {
+				return new Response('nope', { status: 404 });
+			}
+			const body = JSON.parse(String(init?.body)) as { [key:string]:unknown };
+			bodies.push(body);
+			if (refuses && !refused && 'grammar' in body) {
+				refused = true;
+				return new Response(JSON.stringify({ error: { message: 'failed to parse grammar' } }), { status: 400 });
+			}
+			return new Response(JSON.stringify({ choices: [{ message: { content: 'wait()' } }] }), { status: 200 });
+		};
+	}
+
+	it('sends a request\'s grammar in its grammar field after a root that leads to it, and counts none of it as prompt', async () => {
+		const bodies:{ [key:string]:unknown }[] = [];
+		const provider = new HttpProvider({ baseURL: 'http://127.0.0.1:9/v1', fetch: grammarServer(bodies), grammarField: 'grammar' });
+		assert.equal(provider.takesGrammar('gemma-4-12b'), true);
+		await provider.chat({ model: 'gemma-4-12b', messages: [{ role: 'user', content: 'go' }], grammar: GRAMMAR });
+		assert.equal(bodies[0].grammar, `root ::= reply\n${GRAMMAR}`);
+		assert.equal('response_format' in bodies[0], false);
+		assert.equal('tools' in bodies[0], false);
+	});
+
+	it('sends no grammar where the server takes none, and says so', async () => {
+		const bodies:{ [key:string]:unknown }[] = [];
+		const provider = new HttpProvider({ baseURL: 'http://127.0.0.1:9/v1', fetch: grammarServer(bodies) });
+		assert.equal(provider.takesGrammar('gemma-4-12b'), false);
+		await provider.chat({ model: 'gemma-4-12b', messages: [{ role: 'user', content: 'go' }], grammar: GRAMMAR });
+		assert.equal('grammar' in bodies[0], false);
+	});
+
+	it('asks again without the grammar when the server turns it down, and sends that model none from then on', async () => {
+		const bodies:{ [key:string]:unknown }[] = [];
+		const provider = new HttpProvider({ baseURL: 'http://127.0.0.1:9/v1', fetch: grammarServer(bodies, { refuses: true }), grammarField: 'grammar' });
+		const res = await provider.chat({ model: 'gemma-4-12b', messages: [{ role: 'user', content: 'go' }], grammar: GRAMMAR });
+		assert.equal(res.content, 'wait()');
+		assert.equal(res.grammarRefused, 'failed to parse grammar');
+		assert.deepEqual(bodies.map((body) => 'grammar' in body), [true, false]);
+		assert.equal(provider.takesGrammar('gemma-4-12b'), false);
+		const again = await provider.chat({ model: 'gemma-4-12b', messages: [{ role: 'user', content: 'go' }], grammar: GRAMMAR });
+		assert.equal('grammar' in bodies[2], false);
+		assert.equal(again.grammarRefused, undefined);
+	});
+
+	it('lets a reasoning model\'s thought through ahead of the answer where its family\'s tags are one token each, and holds no other', async () => {
+		const sent = async (model:string):Promise<unknown> => {
+			const bodies:{ [key:string]:unknown }[] = [];
+			const provider = new HttpProvider({ baseURL: 'http://127.0.0.1:9/v1', fetch: grammarServer(bodies), grammarField: 'grammar', enableReasoning: true });
+			await provider.chat({ model, messages: [{ role: 'user', content: 'go' }], grammar: GRAMMAR });
+			return bodies[0].grammar;
+		};
+		assert.equal(await sent('gemma-4-12b'), `root ::= (<|channel> !<channel|>* <channel|>)? reply\n${GRAMMAR}`);
+		assert.equal(await sent('qwen3-8b'), `root ::= (<think> !</think>* </think>)? reply\n${GRAMMAR}`);
+		assert.equal(await sent('openai/gpt-oss-20b'), undefined, 'Harmony ends its reasoning in several tokens');
+		assert.equal(await sent('qwq-32b'), undefined, 'its template opens the block itself');
+		const harmony = new HttpProvider({ baseURL: 'http://127.0.0.1:9/v1', grammarField: 'grammar', enableReasoning: true });
+		assert.deepEqual(['gemma-4-12b', 'openai/gpt-oss-20b'].map((model) => harmony.takesGrammar(model)), [true, false]);
+		harmony.configureModel('openai/gpt-oss-20b', { enableReasoning: false });
+		assert.equal(harmony.takesGrammar('openai/gpt-oss-20b'), true, 'with its reasoning off, any model takes one');
+	});
+
+	it('answers without reasoning a turn held to a grammar that asks to reason, on a model that takes one only while it does not', async () => {
+		const bodies:{ [key:string]:unknown }[] = [];
+		const provider = new HttpProvider({ baseURL: 'http://127.0.0.1:9/v1', fetch: grammarServer(bodies), grammarField: 'grammar' });
+		provider.configureModel('openai/gpt-oss-20b', { enableReasoning: false });
+		assert.equal(provider.takesGrammar('openai/gpt-oss-20b'), true);
+		await provider.chat({ model: 'openai/gpt-oss-20b', messages: [{ role: 'user', content: 'go' }], grammar: GRAMMAR, enableReasoning: true });
+		assert.equal(bodies[0].grammar, `root ::= reply\n${GRAMMAR}`);
+	});
+
+	it('takes no grammar for a model whose reasoning cannot be held and that reasons however it is asked', async () => {
+		const provider = new HttpProvider({
+			baseURL: 'http://127.0.0.1:9/v1',
+			grammarField: 'grammar',
+			fetch: async (input, init) => {
+				if (String(input).endsWith('/api/v1/models') && init?.method !== 'POST') {
+					return new Response(JSON.stringify(catalogWithReasoning('openai/gpt-oss-20b', ['low', 'high'])), { status: 200 });
+				}
+				return new Response(JSON.stringify({ choices: [{ message: { content: 'wait()' } }] }), { status: 200 });
+			},
+		});
+		provider.configureModel('openai/gpt-oss-20b', { enableReasoning: false });
+		await provider.loadModel('openai/gpt-oss-20b');
+		assert.equal(provider.takesGrammar('openai/gpt-oss-20b'), false);
+	});
+
+	it('sends a model not known to reason no reasoning block, though reasoning is on', async () => {
+		const bodies:{ [key:string]:unknown }[] = [];
+		const provider = new HttpProvider({ baseURL: 'http://127.0.0.1:9/v1', fetch: grammarServer(bodies), grammarField: 'grammar', enableReasoning: true });
+		assert.equal(provider.takesGrammar('llama-3.2-1b-instruct'), true);
+		await provider.chat({ model: 'llama-3.2-1b-instruct', messages: [{ role: 'user', content: 'go' }], grammar: GRAMMAR });
+		assert.equal(bodies[0].grammar, `root ::= reply\n${GRAMMAR}`);
+	});
+
+	it('is what the llama.cpp preset sets, with its budget field', () => {
+		assert.deepEqual([llamaCPPConfig().grammarField, llamaCPPConfig().budgetField, llamaCPPConfig().baseURL], ['grammar', 'thinking_budget_tokens', LLAMA_CPP_URL]);
+		assert.equal(lmStudioConfig().grammarField, undefined);
 	});
 });
