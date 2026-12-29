@@ -1,6 +1,4 @@
-import { MindScheduler, type MindQueueOpts, type ThoughtRow } from './scheduler.js';
-
-export type SimpleMindQueueOpts = MindQueueOpts;
+import { MindScheduler, type ThoughtRow } from './scheduler.js';
 
 /**
  * First come, first served. Watches still wake; they do not jump the line. A mind holds one place in it: a call that

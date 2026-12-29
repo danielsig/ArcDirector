@@ -13,9 +13,9 @@ import type { QuestRecord } from './QuestsFeature.js';
 import { ThreadState, type Story, type StoryGate, type StoryKit, type StoryProblem, type StoryRepeat, type StoryStep, type StoryThread, type ThreadStanding } from './story-types.js';
 
 /** The ending a thread with none of its own ends at, as it begins. */
-export const DONE_ENDING = 'done';
+const DONE_ENDING = 'done';
 /** The ending a thread `within` another reaches when that one ends first. */
-export const LAPSED_ENDING = 'lapsed';
+const LAPSED_ENDING = 'lapsed';
 /** The ending a thread reaches when the last it was for gives it up (`drop_quest`, as `QuestsOptions.refusesGivingUp` lets them). */
 export const GIVEN_UP_ENDING = 'givenUp';
 
@@ -45,7 +45,7 @@ export function wireOf(wire:string):{ thread:string; ending?:string } {
 }
 
 /** The threads of `story` in play: all but its drafts. */
-export function threadsOf(story:Story):StoryThread[] {
+function threadsOf(story:Story):StoryThread[] {
 	return (story.threads ?? []).filter((thread) => !thread.isDraft);
 }
 
@@ -55,7 +55,7 @@ function waitsOn(thread:StoryThread):string[] {
 }
 
 /** The endings `thread` may reach: its own, `done` with none, and `lapsed` within another. */
-export function endingsOf(thread:StoryThread):string[] {
+function endingsOf(thread:StoryThread):string[] {
 	const own = thread.endings?.length ? thread.endings.map((gate) => gate.name) : [DONE_ENDING];
 	return thread.within ? [...own, LAPSED_ENDING] : own;
 }
@@ -92,7 +92,7 @@ function quoted(text:string):string {
  * The watch a gate's wires and `when` make: `first` where given, each thread `after` names has ended (at one of the
  * endings named for it), those `order` names in that order, and `when`. None where it has none of them.
  */
-export function gateWatch({ after = [], order = [], when }:Pick<StoryGate, 'after' | 'order' | 'when'>, first?:string):string | undefined {
+function gateWatch({ after = [], order = [], when }:Pick<StoryGate, 'after' | 'order' | 'when'>, first?:string):string | undefined {
 	const ended = [...groupBy(after.map(wireOf), (wire) => wire.thread)].map(([thread, wires]) => {
 		const endings = compact(wires.map((wire) => wire.ending));
 		return endings.length === 0 || endings.length < wires.length

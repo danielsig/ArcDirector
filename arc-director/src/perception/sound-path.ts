@@ -9,7 +9,7 @@ import { range } from '../utils/collections.js';
 import { clamp } from '../utils/numbers.js';
 
 /** How sound finds its way round things: `withHearing`'s numbers for it. */
-export type SoundWays = {
+export interface SoundWays {
 	/** Most bends on the way: 0 the straight line only, 1 one corner or bounce, 2 one more. Default 2. */
 	reflections:number;
 	/** What a bounce off a surface leaves of a sound turning right back; a smaller turn loses less. Default 0.5. */
@@ -22,7 +22,7 @@ export type SoundWays = {
 	 * (default {@link raySpread}).
 	 */
 	rays:{ count:number; spread?:'cone' | 'plane' };
-};
+}
 
 export const DEFAULT_SOUND_WAYS:Readonly<SoundWays> = { reflections: 2, reflection: 0.5, diffraction: 0.2, rays: { count: 8 } };
 
@@ -32,7 +32,7 @@ export function raySpread(rays:SoundWays['rays'], axes:Axes | undefined):'cone' 
 }
 
 /** The clearest way a sound reaches a listener: how loud there, how much of it came through things, how far it went, and the last bend it came round. */
-export type SoundPath = { level:number; through:number; length:number; from?:Vec };
+export interface SoundPath { level:number; through:number; length:number; from?:Vec }
 
 /** Nodes a search may expand, at most, before it gives up. */
 const SEARCH_CAP = 4096;

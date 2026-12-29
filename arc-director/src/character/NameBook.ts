@@ -3,14 +3,14 @@ import { displayName, personOf, voiceOf } from './text-with-ids.js';
 import { compact } from '../utils/collections.js';
 
 /** What a mind knows about a character it is about to name. `id` is the only identifier; the name is the mind's own. */
-export type NameTarget = {
+export interface NameTarget {
 	id:string;
 	tags?:string[];
 	hp?:number;
 	maxHP?:number;
 	/** Where it is from the one naming, when it is seen (side and face are the policy's to read); watches and hearing leave it out. */
 	sighting?:Sighting;
-};
+}
 
 type NameRow = { base:string; name:string };
 
@@ -54,12 +54,12 @@ const STRANGER_BASE = '\u0000stranger';
  * How a name is given: `seen`, its persona made the one named out by sight; `faced`, from in front, as only a face teaches
  * a look (default yes); `character`, it is a character, not a thing or a place.
  */
-export type Naming = { seen?:boolean; faced?:boolean; character?:boolean };
+export interface Naming { seen?:boolean; faced?:boolean; character?:boolean }
 
 /** How its persona heard someone speak: `face`, it saw their face as they did; `named`, they said their own name. */
-export type Heard = { face?:boolean; named?:boolean };
+export interface Heard { face?:boolean; named?:boolean }
 
-export type NameBookJSON = {
+export interface NameBookJSON {
 	rows:{ [key:string]:NameRow };
 	/** Every name given to an id the book still names, old ones included, so a model's old word still resolves. */
 	names:{ [key:string]:string };
@@ -73,7 +73,7 @@ export type NameBookJSON = {
 	knows?:{ [key:string]:Knows[][] };
 	/** The word its mind last wrote for each id ({@link NameBook.read}). */
 	wrote?:{ [key:string]:string };
-};
+}
 
 /**
  * One persona's names for other characters. The host policy gives a base name; the book keeps it

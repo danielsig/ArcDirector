@@ -1,24 +1,24 @@
 import { ABSENT, type ExprEntity, type ExprVal } from './expr-types.js';
 
-export type PrevVerb = {
+export interface PrevVerb {
 	secondsAgo:number;
 	isOk:boolean;
 	reason:string;
 	verb:string;
-};
+}
 
-export type PrevSpec = {
+export interface PrevSpec {
 	/** Absent until the first tactical thought. */
 	secondsAgo?:number;
 	me:ExprEntity;
 	verbs?:PrevVerb[];
-};
+}
 
-export type MeFreezeHost = {
+export interface MeFreezeHost {
 	me:ExprEntity;
 	inventory?:(who:ExprEntity)=>ExprEntity[];
 	hp?:(who:ExprEntity)=>{ hp:number; maxHP:number } | undefined;
-};
+}
 
 function cloneVal(v:ExprVal):ExprVal {
 	switch (v.kind) {

@@ -7,7 +7,7 @@ import { basicPluralize, crowdsOf } from '../perception/stringifiers.js';
 import { Grouping, type SeenObject } from '../perception/perception-types.js';
 import { nothingFoundThen } from './prompt.js';
 
-export type KnowledgeEntry = {
+export interface KnowledgeEntry {
 	/** Capitalized name used in arcs (`Tree`, `ThingA`). */
 	name:string;
 	/** Leftover or spoken English (`trees`, `house`, `forest`). */
@@ -18,15 +18,15 @@ export type KnowledgeEntry = {
 	 * mind carries one, so talk ("take this FireMushroom") sits next to the truth.
 	 */
 	item?:boolean;
-};
+}
 
 /** Leftover crowd type plus spoken names for being inside that crowd. */
-export type CrowdKnowledgeSpec = {
+export interface CrowdKnowledgeSpec {
 	name:string;
 	tag:string;
 	inside:string[];
 	unitName?:string;
-};
+}
 
 export type KnowledgeSource<TEntity = unknown> =
 	| readonly KnowledgeEntry[]

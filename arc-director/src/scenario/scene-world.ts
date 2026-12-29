@@ -19,7 +19,7 @@ import { distance } from '../world/vec.js';
 import { ABILITIES, FIGHTERS, Fighter, type Effect, type Tactic } from './combat.js';
 
 /** Where someone or something is, seen from the one the scene is about, and what a character there has. */
-export type SceneSpot = {
+export interface SceneSpot {
 	away:number;
 	side:'ahead' | 'behind' | 'left' | 'right';
 	/** Paces east (+) and south (+) of its point on its side: anywhere, not only on the four lines out from `me`. */
@@ -59,21 +59,21 @@ export type SceneSpot = {
 	amount?:number;
 	/** Who owns a thing here, by name (`getOwner`): it changes hands by its owner changing, and sight shows it as `Cart (Bram's)`. */
 	owner?:string;
-};
+}
 
 /**
  * The scene as an RTS (`withRTS`): its kinds, beyond the fighters (each fighter kind is one already, its abilities its
  * verbs), and the stock each side starts with, by side: `us`, or an ally's id.
  */
-export type SceneRTSSpec = {
+export interface SceneRTSSpec {
 	kinds?:{ [kind:string]:KindSpec };
 	stock?:{ [name:string]:CountMap };
 	/** Characters of other sides allied with `me`'s: whom `tribute` reaches. */
 	allies?:string[];
-};
+}
 
 /** One character's moment, as a scenario stages it: who and what is where, how hurt, what it carries, and what it wants. */
-export type Scene = {
+export interface Scene {
 	me:{ id:string; hp?:[number, number]; as?:string };
 	/** Characters around, by name. */
 	others?:{ [name:string]:SceneSpot };
@@ -88,7 +88,7 @@ export type Scene = {
 	goal:string;
 	/** The scene is an RTS, which `me`'s squad plays with the stock RTS verbs. */
 	rts?:SceneRTSSpec;
-};
+}
 
 /**
  * A verb only this scene has, as a game would give its NPCs (`construct`, `recruit`): `run` acts on the world and says
@@ -115,7 +115,7 @@ export type SceneVerb = {
 );
 
 /** How a scene's world answers beyond walking, carrying and trading. */
-export type SceneRules = {
+export interface SceneRules {
 	/** Verbs this scene adds for `me` (and its squad's commander), beside the stock ones. */
 	verbs?:{ [verb:string]:SceneVerb };
 	/**
@@ -141,7 +141,7 @@ export type SceneRules = {
 	 * near, and placed first) waits its turn, so a column fights one at a time and a ring all at once. Default: no limit.
 	 */
 	crowding?:number;
-};
+}
 
 /** The side `me` and its squad fight on, and every other fighter's by default. */
 export const US = 'us';

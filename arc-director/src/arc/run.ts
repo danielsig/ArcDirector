@@ -25,7 +25,7 @@ export const DEFAULT_REARM = 1;
  * What `when` and `law` share. It starts when `watch` becomes true, and then runs `arc` to its end, whatever its watch
  * does after; only its `until` cuts it short. It starts again only after its watch has been false for `rearm` seconds.
  */
-export type Reaction = {
+export interface Reaction {
 	watch:string;
 	arc:Arc;
 	/** It starts at most this many times, and is then finished. */
@@ -34,7 +34,7 @@ export type Reaction = {
 	until?:string;
 	/** Game seconds its watch must have been false before it may start again. None: the session's (`withRearm`). */
 	rearm?:number;
-};
+}
 
 /** The reaction a `when` or `law` step's args write: its watch and arc, if given, and the rest as far as they are. */
 export function reactionOf(args:{ readonly [arg:string]:StepArg }):Partial<Reaction> {
@@ -50,7 +50,7 @@ export function reactionOf(args:{ readonly [arg:string]:StepArg }):Partial<React
 }
 
 /** How a reaction with an exit has gone: the times it has started, and whether its `until` has been met. */
-export type ReactionProgress = { runs:number; ended?:boolean };
+export interface ReactionProgress { runs:number; ended?:boolean }
 
 /** Whether a reaction has run out its `times`, or its `until` has been met. It may still be running its last run. */
 export function reactionFinished(times:number | undefined, progress:ReactionProgress | undefined):boolean {
@@ -62,7 +62,7 @@ export function reactionFinished(times:number | undefined, progress:ReactionProg
  * it has been since `falseSince`. A watch that stays true starts it once, and a character on the edge of a watch does
  * one thing and finishes it instead of switching back and forth.
  */
-export type ReactionArm = { fired?:boolean; falseSince?:number };
+export interface ReactionArm { fired?:boolean; falseSince?:number }
 
 const arms = new WeakMap<object, Map<string, ReactionArm>>();
 
@@ -78,13 +78,13 @@ export function reactionArm(source:object, id = ''):ReactionArm {
  * A reaction a session may run: a law, or a `when` from where it is written to the end of its arc. `source` is that law
  * or that `when` step itself, so a handler stays recognizable while its law is renamed or edited.
  */
-export type ArcHandler = Reaction & {
+export interface ArcHandler extends Reaction {
 	source:Law | Step;
 	rank:number;
 	/** How far it has got, when it has `times` or `until`; none: it never finishes. */
 	progress?:ReactionProgress;
 	arm:ReactionArm;
-};
+}
 
 /** Whether `handler` has finished for good: it fires no more. */
 export function handlerFinished(handler:ArcHandler):boolean {
@@ -98,7 +98,7 @@ export type ArcPending =
 /** Runs one step through the host, which ends it early, as best it can, once `signal` aborts. */
 export type StepExecutor = (step:Step, signal?:AbortSignal)=>Promise<ArcResult>;
 
-export type ArcSession = {
+export interface ArcSession {
 	token:number;
 	/** Its program was replaced: nothing of it runs on. */
 	ended?:boolean;
@@ -173,10 +173,10 @@ export type ArcSession = {
 	shields:number;
 	/** How each `when` step with an exit has gone, over every pass of a loop. */
 	whens:Map<Step, ReactionProgress>;
-};
+}
 
 /** The last choice a session ran: its name, how it went, and what the lists it picked from came to. */
-export type LastChoice = Picked & { result:ArcResult };
+export interface LastChoice extends Picked { result:ArcResult }
 
 /**
  * What a runner's System One picked: the choice by name, and what each list its Arc picks from came to (`pickSlot`),
@@ -195,10 +195,10 @@ export interface Picked {
 export type ArcPick = (goal:string, choices:{ [choice:string]:Arc | string }, last?:LastChoice, names?:ReadonlyMap<string, ExprVal>)=>Promise<Picked>;
 
 /** What a new session is given: its hooks into the world and clock. */
-export type ArcSessionOpts = Partial<Pick<ArcSession, 'verbs' | 'rearm' | 'catalog' | 'gameAnswer' | 'now' | 'watchedAt' | 'nextTime' | 'abortHost' | 'onReactionEnd' | 'onStepRun' | 'onStepFailed' | 'extraHandlers' | 'pick' | 'extraChannels' | 'nameOf' | 'keep' | 'from'>> & {
+export interface ArcSessionOpts extends Partial<Pick<ArcSession, 'verbs' | 'rearm' | 'catalog' | 'gameAnswer' | 'now' | 'watchedAt' | 'nextTime' | 'abortHost' | 'onReactionEnd' | 'onStepRun' | 'onStepFailed' | 'extraHandlers' | 'pick' | 'extraChannels' | 'nameOf' | 'keep' | 'from'>> {
 	/** The reaction this session's arc runs within (an alias's arc in a law): its loops and endless verbs follow its trigger. */
 	reaction?:ArcHandler;
-};
+}
 
 export function createArcSession(opts:ArcSessionOpts = {}):ArcSession {
 	const { reaction, rearm = DEFAULT_REARM, now = () => 0, ...hooks } = opts;
@@ -578,7 +578,7 @@ const REACTION_VERBS:ReadonlySet<string> = new Set(['when', 'law']);
  * game seconds after which it stops; and, for an endless verb in a reaction, that `reaction`'s trigger, which stops it
  * once it is no longer true. `cause` is what stopped it; `stop` aborts the signal its verb was handed.
  */
-export type Race = {
+export interface Race {
 	until:string;
 	within?:number;
 	deadline:number;
@@ -591,7 +591,7 @@ export type Race = {
 	watchedAt?:number;
 	stop:AbortController;
 	cause?:'until' | 'within' | 'trigger';
-};
+}
 
 export function raceOf(step:Step, session:ArcSession):Race | undefined {
 	const until = typeof step.args.until === 'string' ? step.args.until.trim() : '';

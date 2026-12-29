@@ -1357,13 +1357,13 @@ export async function drive(machine:ArcMachine, onPark?:(parked:ArcMachine)=>voi
 	}
 }
 
-export type RunArcOpts = {
+export interface RunArcOpts {
 	session?:ArcSession;
 	asHandler?:ArcHandler;
 	onStep?:(step:Step)=>void;
 	/** Its steps are still being written: it waits at its end for more (`ChainFrame.append`) until closed. */
 	open?:boolean;
-};
+}
 
 /** `arc` run with no director: each host call awaited, the session's clock for what takes time. */
 export async function runArc(arc:Arc, execute:StepExecutor, opts:RunArcOpts = {}):Promise<ArcResult> {
@@ -1384,14 +1384,14 @@ export function startArc(arc:Arc, execute:StepExecutor, opts:RunArcOpts = {}):Ar
 }
 
 /** The arc a machine runs. */
-export type Program = { work:Arc };
+export interface Program { work:Arc }
 
 /**
  * A saved running program (`ArcMachine.toJSON`): its frames, bottom first, and its session. What frames share is saved
  * once and named by its place: reactions in `handlers`, races in `races` (each with a new signal on load), and steps
  * by path ({@link StepPath}), the few outside the program and its laws in `steps`.
  */
-export type ArcMachineJSON = { frames:FrameJSON[]; session:SessionJSON; races:RaceJSON[]; handlers:HandlerJSON[]; steps:Step[] };
+export interface ArcMachineJSON { frames:FrameJSON[]; session:SessionJSON; races:RaceJSON[]; handlers:HandlerJSON[]; steps:Step[] }
 
 /** A step by its path: in the program ("work.2.arc.0"), in a law ("law:flee.1"), or in the save's `steps` ("steps.0.0"). */
 type StepPath = string;

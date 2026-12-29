@@ -58,10 +58,10 @@ type WllamaLogger = Pick<Console, 'debug' | 'log' | 'warn' | 'error'>;
  * A file in wllama's store: a whole part of a model once its metadata names the URL it came from, a download under
  * way before then.
  */
-export type StoredFile = { name:string; size:number; metadata:{ originalURL:string; originalSize:number } };
+export interface StoredFile { name:string; size:number; metadata:{ originalURL:string; originalSize:number } }
 
 /** The parts of a `Wllama` this provider calls. */
-export type WllamaEngine = {
+export interface WllamaEngine {
 	modelManager:{
 		cacheManager:{
 			list():Promise<StoredFile[]>;
@@ -79,7 +79,7 @@ export type WllamaEngine = {
 	getModelMetadata():{ meta:{ [key:string]:string } };
 	getLoadedContextInfo():{ has_chat:boolean };
 	exit():Promise<void>;
-};
+}
 
 type LoadParams = {
 	n_ctx:number;
@@ -119,13 +119,13 @@ const MIN_TOKENS_PER_SECOND = 3;
 const SPEED_CHECK_TOKENS = 16;
 const SPEED_CHECK_MS = 30_000;
 
-export type BrowserProviderOptions = {
+export interface BrowserProviderOptions {
 	/**
 	 * Where the host serves `wllama.wasm`, from the installed `@wllama/wllama` so the two match. With Vite:
 	 * `import wasm from '@wllama/wllama/esm/wasm/wllama.wasm?url'`.
 	 */
 	wasm:string;
-};
+}
 
 /**
  * Models that run in the page, on the GPU through WebGPU, with wllama: llama.cpp's server compiled to WebAssembly,
@@ -533,7 +533,7 @@ export class BrowserProvider implements InferenceProvider {
 }
 
 /** What `addWllama` takes: with `loadingBar`, a plain bar in the page for each model it downloads ({@link showLoadingBar}). */
-export type WllamaConfig = ProviderConfig & { loadingBar?:LoadingBarOptions };
+export interface WllamaConfig extends ProviderConfig { loadingBar?:LoadingBarOptions }
 
 /** The models added that only hear or speak, by URL: no chat role of their provider runs them. */
 const SPEECH_MODELS = new Set<string>();
@@ -773,7 +773,7 @@ function isCrash(err:unknown):boolean {
 }
 
 /** A model in the browser's store: its files, and whether every part is there whole. */
-export type StoredModel = { parts:string[]; files:StoredFile[]; complete:boolean };
+export interface StoredModel { parts:string[]; files:StoredFile[]; complete:boolean }
 
 /** A model's part URLs: the model itself, or every `-0000i-of-0000n.gguf` of a split one, first to last. */
 function modelParts(model:string):string[] {

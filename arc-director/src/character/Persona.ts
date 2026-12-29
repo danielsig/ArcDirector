@@ -67,7 +67,7 @@ export interface PersonaSpec {
 }
 
 /** A persona as a save keeps it. Its memories are the runners' (`DirectorJSON.memories`). */
-export type PersonaJSON = {
+export interface PersonaJSON {
 	identity:Identity;
 	/** Their `until` tests are not saved: a load takes them from the host's spec again, by the goal's text. */
 	goals:PersonaGoal[];
@@ -81,7 +81,7 @@ export type PersonaJSON = {
 	sightFocusWritable?:boolean;
 	maxSightFocus?:number;
 	sightLimit?:number;
-};
+}
 
 /**
  * Who someone is, what they want and what they know: identity, goals, memories, names for others, watches and

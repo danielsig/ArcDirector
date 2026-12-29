@@ -23,7 +23,7 @@ export async function goToPoint<TEntity, TArgs>(call:RunnerCall<TEntity, Charact
 
 /**
  * The time `call`'s step takes once in reach, before its effect: its runner's kit's `durations`, else its verb's
- * ({@link Verbs.duration}). None once that time has passed, and the effect may land; else how the step ended: stopped,
+ * ({@link Verbs.withDuration}). None once that time has passed, and the effect may land; else how the step ended: stopped,
  * or failed with the reason the game gave.
  */
 export async function timed<TEntity>(call:RunnerCall<TEntity>, verbs:Verbs<TEntity>):Promise<ArcResult | undefined> {

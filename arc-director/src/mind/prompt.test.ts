@@ -621,6 +621,11 @@ describe('choose in prompts', () => {
 		assert.deepEqual([true, false].map((isCollective) => stablePrefix('Dawn', {}, kit, { isCollective }).includes('YOU ARE SLOW')), [true, false]);
 	});
 
+	it('shows choose with placeholder choices, indented, where the kit has too few verbs to fill one', () => {
+		const text = stablePrefix('Guard', {}, new VerbRegistry().addAll(STOCK_VERB_DEFS, 'choose', 'say'), { arcFormat: ArcFormat.Unconstrained });
+		assert.match(text, /as in:\nchoose\("why you choose"\) \{\n\tfirst: <arc>\n\tsecond: <arc>\n\tthird: <arc>\n\}\n/);
+	});
+
 	it('does not mention loop or unlaw unless the kit grants them', () => {
 		const catalog = new VerbRegistry().addAll(STOCK_VERB_DEFS);
 		const choose = stablePrefix('Guard', {}, catalog.view(['choose', 'wait', 'wander']), { arcFormat: ArcFormat.Unconstrained });

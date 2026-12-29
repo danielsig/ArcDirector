@@ -430,7 +430,7 @@ const stockType = (type:string):ValueType | undefined => STOCK_VALUE_TYPES[type 
 export const CONTROL_VERB_DEFS = {
 	add_control: {
 		args: { thing: 'id', arc: controlBlock(STOCK_CONTROL_KINDS, stockType) },
-		help: 'puts controls on a thing, used by whoever is in it or beside it; only its rows go in its block, any other step after it: add_control(ThingA) { slider(heat, min=0, max=10) ; button(Stoke) { say("The fire roars.") } }; again on the same thing replaces them',
+		help: 'puts controls on a thing, used by whoever is in it or beside it; again on the same thing replaces them',
 		channels: Channel.None,
 		impact: 0,
 	},

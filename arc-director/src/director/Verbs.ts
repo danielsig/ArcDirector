@@ -1,4 +1,3 @@
-import { goTo } from './calls.js';
 import type { Step } from '../arc/arc-types.js';
 import { fillHoles, STOCK_VERB_DEFS, VerbRegistry, type VerbArgMap, type VerbDef } from '../arc/stock-verbs.js';
 import type { ArcRunner } from '../character/arc-runner.js';
@@ -19,7 +18,7 @@ export class Verbs<TEntity = unknown> extends VerbRegistry {
 	/** The class each handler was written for, where it is not any runner (`runner`). */
 	private readonly _runners = new Map<string, RunnerClass<ArcRunner<TEntity>>>();
 	private _gate:VerbGate<TEntity> | undefined;
-	/** How long each verb's steps take where the game works it out per step ({@link duration}). */
+	/** How long each verb's steps take where the game works it out per step ({@link withDuration}). */
 	private readonly _durations = new Map<string, (call:RunnerCall<TEntity>)=>number | Promise<Outcome | void>>();
 
 	/** `changed` hears every change but a `redefine`: its director keeps what other settings say about verbs in step. */
@@ -91,7 +90,7 @@ export class Verbs<TEntity = unknown> extends VerbRegistry {
 	 * How long a step of `name` takes once in reach, before its effect: game seconds, as its def's `duration`, or worked
 	 * out per step (`(call) => call.args.item === 'Axe' ? chop(call.signal) : 1`), a promise ending when the game is done.
 	 */
-	public duration(name:string, duration:Duration<TEntity>):this {
+	public withDuration(name:string, duration:Duration<TEntity>):this {
 		if (typeof duration !== 'number') {
 			this._durations.set(name, duration);
 			return this;
@@ -100,7 +99,7 @@ export class Verbs<TEntity = unknown> extends VerbRegistry {
 		return this.redefine(name, { ...this.get(name), duration });
 	}
 
-	/** How long a step of `name` takes once in reach ({@link duration}); none for a verb that takes no time of its own. */
+	/** How long a step of `name` takes once in reach ({@link withDuration}); none for a verb that takes no time of its own. */
 	public getDuration(name:string):Duration<TEntity> | undefined {
 		return this._durations.get(name) ?? this.get(name)?.duration;
 	}

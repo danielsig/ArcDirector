@@ -4,13 +4,13 @@ import { clamp } from '../utils/numbers.js';
 import { maxBy } from '../utils/collections.js';
 
 /** One move out of a state: its name as the model writes it (`c3-e5`, `Barracks`), and the state it leads to. */
-export type SearchMove<TState> = { name:string; next:TState };
+export interface SearchMove<TState> { name:string; next:TState }
 
 /**
  * A game a mind can look ahead in: where it stands, the moves out of any state, and how good a state is. The game
  * computes; the model decides which of the best moves to play and why.
  */
-export type SearchSpec<TEntity, TState> = {
+export interface SearchSpec<TEntity, TState> {
 	/** What the tool is for, said to the model (`Look ahead in the chess game`). */
 	help:string;
 	/**
@@ -32,10 +32,10 @@ export type SearchSpec<TEntity, TState> = {
 	ms?:number;
 	/** Best moves the tool answers with. Default 3. */
 	top?:number;
-};
+}
 
 /** One of the best moves, with what the search expects after it. */
-export type SearchCandidate = {
+export interface SearchCandidate {
 	move:string;
 	/** Its share of wins for the caller, 0 to 1. */
 	win:number;
@@ -44,9 +44,9 @@ export type SearchCandidate = {
 	line:{ move:string; by?:'you' | 'they' }[];
 	/** A reply to it nearly as likely as the line's first. */
 	also?:string;
-};
+}
 
-export type SearchResult = { candidates:SearchCandidate[]; opponent:boolean };
+export interface SearchResult { candidates:SearchCandidate[]; opponent:boolean }
 
 type Node<TState> = {
 	state:TState;

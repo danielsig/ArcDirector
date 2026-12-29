@@ -113,7 +113,7 @@ describe('SimulationFeature', () => {
 				const prompt = req.messages.map((m) => chatContentText(m.content)).join('\n');
 				if (prompt.startsWith('You check a plan')) {
 					judged.push(prompt);
-					return { content: '{"steps":[{"verb":"approve"}]}', toolCalls: [] };
+					return { content: '{"steps":[{"verb":"approve_plan"}]}', toolCalls: [] };
 				}
 				return { content: 'forge(power=99)', toolCalls: [] };
 			} })

@@ -344,7 +344,7 @@ async function landScene(naming:'model' | 'pins', replies:Reply[], isAfter = fal
 
 /**
  * What judges ask about a gamemaster that builds a Bench when the Player asks, then waits: the first `count` requests
- * of theirs, each answered from `verdicts` in turn (then `approve()`); the gamemaster's own (its thread) are left out.
+ * of theirs, each answered from `verdicts` in turn (then its judge's approval, `approve_plan()` or `approve_build()`); the gamemaster's own (its thread) are left out.
  */
 async function judgedScene(dress:(scene:ArcDirector<string>)=>ArcDirector<string>, verdicts:string[], count:number):Promise<string> {
 	const sent = new Sent();
@@ -361,7 +361,8 @@ async function judgedScene(dress:(scene:ArcDirector<string>)=>ArcDirector<string
 				return { content: reply, toolCalls: [] };
 			}
 			sent.add(req);
-			return { content: verdicts.shift() ?? '{"steps":[{"verb":"approve"}]}', toolCalls: [] };
+			const approval = req.messages.some((m) => m.role === 'system' && String(m.content).startsWith('You check a plan')) ? 'approve_plan' : 'approve_build';
+			return { content: verdicts.shift() ?? `{"steps":[{"verb":"${approval}"}]}`, toolCalls: [] };
 		} })
 		.withVerbs((v) => v.addStock().addStockGamemaster())
 		.withDefaultKit({ verbs: ['say', 'wait'] })
@@ -563,12 +564,12 @@ describe('prompt snapshots', () => {
 
 	it('a Guard\'s case: a gamemaster\'s reply held, in its names, its Arc as files not started', async () => {
 		matchesSnapshot('guard-case', await judgedScene((scene) => scene
-			.addGuard({ id: 'Guard', constraints: ['nothing is built on the Well'], tools: ['observe'], always: ({ tools }) => tools.observe({ expr: 'others' }) }), ['{"steps":[{"verb":"reject","part":1,"why":"it stands on the Well"}]}'], 1));
+			.addGuard({ id: 'Guard', constraints: ['nothing is built on the Well'], tools: ['observe'], always: ({ tools }) => tools.observe({ expr: 'others' }) }), ['{"steps":[{"verb":"reject_plan","part":1,"why":"it stands on the Well"}]}'], 1));
 	});
 
 	it('a Verifier\'s cases: the criteria written, then checked with the builder at rest', async () => {
 		matchesSnapshot('verifier-case', await judgedScene((scene) => scene
 			.addGuard({ id: 'Guard', on: [] })
-			.addVerifier({ tools: [] }), ['{"steps":[{"verb":"criteria","text":"a Bench stands by the Well"}]}'], 2));
+			.addVerifier({ tools: [] }), ['{"steps":[{"verb":"set_criteria","text":"a Bench stands by the Well"}]}'], 2));
 	});
 });

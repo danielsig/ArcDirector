@@ -106,7 +106,7 @@ const RETRY_SECONDS = 3;
 const SENSE_ORDER = ['sight', 'carrying', 'screens'];
 
 /** A save of the whole director: every runner, every memory, each feature's state and the clock (`ArcDirector.toJSON`). */
-export type DirectorJSON = {
+export interface DirectorJSON {
 	characters:{ [id:string]:CharacterJSON };
 	collectives:{ [id:string]:CollectiveJSON };
 	gamemasters?:{ [id:string]:GamemasterJSON };
@@ -120,10 +120,10 @@ export type DirectorJSON = {
 	values?:ThingValuesJSON;
 	/** The director's `time`, which every time in the save is on. */
 	time?:number;
-};
+}
 
 /** What the director hands its parts (`internalsOf`): its features, each other, and what of the core they call back. */
-export type DirectorFields<TEntity> = {
+export interface DirectorFields<TEntity> {
 	features:readonly Feature<TEntity>[];
 	worldVerbs:WorldVerbsFeature<TEntity>;
 	runners:Runners<TEntity>;
@@ -155,7 +155,7 @@ export type DirectorFields<TEntity> = {
 	isPerceivedBy:(event:MindEvent, id:string)=>boolean;
 	/** `world` with the places of the ground every feature names ({@link Feature.namedGround}) found in it as things are. */
 	ground:(world:HostWorld<unknown>)=>HostWorld<unknown>;
-};
+}
 
 /** What each `on*` added, by the method's name, in order: every one is called. */
 type Listeners<TEntity> = {

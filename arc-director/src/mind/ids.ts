@@ -36,12 +36,12 @@ const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const NUMBER = /^-?\d+(\.\d+)?$/;
 
 /**
- * `expr` with each identifier and string literal that `map` knows rewritten, string literals only when
- * `canMapStrings`. Member names (`me.hp`) stay. A word that is no identifier is written as a string literal, but a
- * number in a name's place stays a number and a list of IDs (`[Guard1, Guard2]`) stays a list. Text that does not lex
- * is left alone.
+ * `expr` with each identifier `map` knows rewritten, and each string literal `strings` knows (by default, as `map`
+ * does; `(text) => text` leaves them as they are). Member names (`me.hp`) stay. A word that is no identifier is
+ * written as a string literal, but a number in a name's place stays a number and a list of IDs (`[Guard1, Guard2]`)
+ * stays a list. Text that does not lex is left alone.
  */
-export function mapExpr(expr:string, map:WordMap, canMapStrings = true):string {
+export function mapExpr(expr:string, map:WordMap, strings:WordMap = map):string {
 	let toks;
 	try {
 		toks = lex(expr);
@@ -53,7 +53,7 @@ export function mapExpr(expr:string, map:WordMap, canMapStrings = true):string {
 	let at = 0;
 	toks.forEach((tok, n) => {
 		const member = toks[n - 1]?.kind === 'dot' || toks[n - 1]?.kind === 'qdot';
-		const word = (tok.kind === 'str' && canMapStrings) || (tok.kind === 'ident' && !member) ? map(tok.raw) : tok.raw;
+		const word = tok.kind === 'str' ? strings(tok.raw) : tok.kind === 'ident' && !member ? map(tok.raw) : tok.raw;
 		if (word === tok.raw) {
 			return;
 		}
@@ -83,7 +83,7 @@ export const NAMING_KINDS:readonly string[] = ['id', 'expr', 'watch'];
  */
 export function bindWords(arc:Arc, verbs:VerbRegistry, everywhere:ReadonlyMap<string, string>, inIDs:ReadonlyMap<string, string>):Arc {
 	const word = (kind:string):WordMap => (w) => everywhere.get(w) ?? (kind === 'id' ? inIDs.get(w) : undefined) ?? w;
-	const bound = (text:string, kind:string):string => (NAMING_KINDS.includes(kind) ? mapExpr(text, word(kind), false) : text);
+	const bound = (text:string, kind:string):string => (NAMING_KINDS.includes(kind) ? mapExpr(text, word(kind), (literal) => literal) : text);
 	return arc.map((step) => {
 		const [own] = mapArgs([{ ...step, args: pickBy(step.args, (value) => !isArc(value)) as Step['args'] }], verbs, bound);
 		const inner = mapValues(pickBy(step.args, isArc) as { [key:string]:Arc }, (value, key) => bindWords(value, verbsInside(step, verbs, key), everywhere, isOrder(step) ? new Map() : inIDs));

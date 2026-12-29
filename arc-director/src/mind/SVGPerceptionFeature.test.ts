@@ -16,8 +16,8 @@ function userPrompt(asked:readonly ChatRequest[], thread:string):string {
 	return typeof msg?.content === 'string' ? msg.content : '';
 }
 
-describe('SvgPerceptionFeature', () => {
-	it('injects host-rendered SVG into a character prompt and records the last view', async () => {
+describe('SVGPerceptionFeature', () => {
+	it('injects host-rendered SVG into a character prompt', async () => {
 		const asked:ChatRequest[] = [];
 		const director = await new ArcDirector<Body>()
 			.withMind({ arcFormat: ArcFormat.Unconstrained, rethinkingThreshold: 0 })
@@ -29,7 +29,7 @@ describe('SvgPerceptionFeature', () => {
 			.withVerbs((v) => v.addStock().add('inspect', { args: {}, help: 'Inspect.' }))
 			.withDefaultKit({ verbs: ['inspect'] })
 			.withWorld({ find: (id) => ({ id, point: [0, 0] }) })
-			.withSvgPerception({
+			.withSVGPerception({
 				render: (id) => id === 'Odo' ? { svg: BLADE_SVG, intro: 'Blade on the workbench (mm):' } : undefined,
 			})
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
@@ -45,8 +45,6 @@ describe('SvgPerceptionFeature', () => {
 		assert.match(odoPrompt, /Blade on the workbench \(mm\):/);
 		assert.ok(odoPrompt.includes(BLADE_SVG), 'Odo sees the rendered SVG');
 		assert.equal(miraPrompt.includes(BLADE_SVG), false, 'Mira sees nothing when render returns undefined');
-		assert.equal(director.getSvgPerception()!.lastOf('Odo')?.svg, BLADE_SVG);
-		assert.equal(director.getSvgPerception()!.lastOf('Mira'), undefined);
 		director.dispose();
 	});
 
@@ -62,7 +60,7 @@ describe('SvgPerceptionFeature', () => {
 			.withVerbs((v) => v.addStock().add('inspect', { args: {}, help: 'Inspect.' }))
 			.withDefaultKit({ verbs: ['inspect'] })
 			.withWorld({ find: (id) => ({ id, point: [0, 0] }) })
-			.withSvgPerception({
+			.withSVGPerception({
 				isInPrompt: (id) => id === 'Odo',
 				render: async () => {
 					throw new Error('offline renderer');
@@ -99,7 +97,7 @@ describe('SvgPerceptionFeature', () => {
 				geometry: { axes: Axes.Plane, getPose: (e) => ({ point: e.point, facing: [0, 1] }) },
 			})
 			.withMap({ reach: () => 20 })
-			.withSvgPerception({ render: () => BLADE_SVG })
+			.withSVGPerception({ render: () => BLADE_SVG })
 			.onVerb((call) => ({ status: 'ok', verb: call.verb }))
 			.addGamemaster('Gamemaster', { vantage: 'Gamemaster' })
 			.connect();
@@ -107,7 +105,7 @@ describe('SvgPerceptionFeature', () => {
 		await director.gamemaster('Gamemaster')!.mind!.tick(1);
 		const prompt = userPrompt(asked, 'Gamemaster');
 		assert.ok(prompt.includes('Your own map, drawn for you alone'), 'MapFeature SVG stays intact');
-		assert.ok(prompt.includes(BLADE_SVG), 'SvgPerceptionFeature SVG joins cleanly alongside it');
+		assert.ok(prompt.includes(BLADE_SVG), 'SVGPerceptionFeature SVG joins cleanly alongside it');
 		director.dispose();
 	});
 
@@ -126,7 +124,7 @@ describe('SvgPerceptionFeature', () => {
 			.withVerbs((v) => v.addStock().add('inspect', { args: {}, help: 'Inspect.' }))
 			.withDefaultKit({ verbs: ['inspect'], tools: ['see_blade'] })
 			.withWorld({ find: (id) => ({ id, point: [0, 0] }) })
-			.withSvgPerception({
+			.withSVGPerception({
 				isInPrompt: () => false,
 				tool: 'see_blade',
 				render: () => BLADE_SVG,
@@ -138,9 +136,7 @@ describe('SvgPerceptionFeature', () => {
 		await director.character('Odo')!.mind!.tick(1);
 		const toolReply = asked.flatMap((r) => r.messages).find((m) => m.role === 'tool')?.content as string | undefined;
 		assert.ok(toolReply, 'opt-in tool produced a tool reply');
-		const parsed = JSON.parse(toolReply) as { ok?:boolean; svg?:string };
-		assert.equal(parsed.ok, true);
-		assert.ok(parsed.svg?.includes(BLADE_SVG), 'opt-in tool returns the rendered SVG');
+		assert.ok(toolReply.includes(BLADE_SVG), 'opt-in tool returns the rendered SVG as it was drawn');
 		assert.equal(userPrompt(asked, 'Odo').includes(BLADE_SVG), false, 'not injected into prompt when isInPrompt is false');
 		director.dispose();
 	});

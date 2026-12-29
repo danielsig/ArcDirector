@@ -9,10 +9,10 @@ import { bearingPhrase, bearingText, DEFAULT_SIGHT, formatMeasure, quantizeDista
  * it is at its source, 0–1, and for one that goes on, how many `seconds` it lasts and how it `fade`s over them: 0
  * steady, 1 dying away evenly to nothing, more sooner. Without `seconds` it is heard once, as it is made.
  */
-export type Sound = { name:string; loudness:number; seconds?:number; fade?:number };
+export interface Sound { name:string; loudness:number; seconds?:number; fade?:number }
 
 /** Where a sound is: a character or thing the world places (it moves with it), or a point. */
-export type SoundSource = { id?:string; point:Vec };
+export interface SoundSource { id?:string; point:Vec }
 
 /**
  * How clearly a listener hears a source, which a sound's loudness is multiplied by: the numbers of the default curve,

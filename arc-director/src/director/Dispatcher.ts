@@ -11,7 +11,7 @@ import { runArc } from '../arc/arc-machine.js';
 import { argKind, argOf, CHOOSE_VERB, IF_VERB, PASS_VERB, TEST_VERB, WHILE_ARG } from '../arc/stock-verbs.js';
 import { arcArg } from '../arc/wire.js';
 import { callsItself, defOf, expandDef } from '../arc/arc-defs.js';
-import { bodiless, type ArcRunner } from '../character/arc-runner.js';
+import { bodiless, Meet, type ArcRunner } from '../character/arc-runner.js';
 import { Character } from '../character/Character.js';
 import { sameWords } from '../text.js';
 import { Gamemaster } from '../character/Gamemaster.js';
@@ -646,7 +646,7 @@ export class Dispatcher<TEntity> {
 		const { arc, group, append } = order;
 		const { some } = this.lackedBy(troops, arc);
 		const taking = troops.filter((c) => !c.runs(arc));
-		const name = authority.command(troops, arc, group, append);
+		const name = authority.command(troops, arc, group, append ? Meet.Append : Meet.Merge);
 		if (taking.length > 0) {
 			internalsOf(this._director).tell('onThought', { kind: 'command', who: authority.voice.id, to: taking.map((c) => c.id), arc, text: formatArc(arc, verbs) });
 		}

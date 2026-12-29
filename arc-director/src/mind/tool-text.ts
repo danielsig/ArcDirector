@@ -3,7 +3,7 @@ import type { ToolDef } from '../inference/provider.js';
 import { splitTop } from '../arc/tool-syntax.js';
 
 /** A tool call a model wrote as text where the Arc goes, instead of calling the tool. */
-export type WrittenToolCall = { name:string; args:{ [key:string]:unknown } };
+export interface WrittenToolCall { name:string; args:{ [key:string]:unknown } }
 
 /** Opens a tool call at the start of the reply, a line, or after a join: `earshot(`, `call:observe{`, `tool:recall {`, `call recall(`. */
 const HEAD = /(^|\n|&&|\|\||;)(\s*)(?:(?:call|tool)(?:\s*:\s*|\s+))?([A-Za-z_]\w*)\s*([({])/g;

@@ -133,7 +133,8 @@ export async function play({ turns = [], ask, yaw, right, dress, who = ME, think
 	let given;
 	let shown;
 	// A dry run's judges (`Guard (guard of Gamemaster)`) let everything stand, so the fakes go to whom they are for.
-	const verdict = (req) => (req.messages.some((m) => String(m.content).includes('What are the criteria?')) ? 'criteria(text="as asked")' : 'approve()');
+	const verdict = (req) => (req.messages.some((m) => String(m.content).includes('What are the criteria?')) ? 'set_criteria(text="as asked")'
+		: String(req.messages[0]?.content).startsWith('You check a plan') ? 'approve_plan()' : 'approve_build()');
 	provider.transport.chat = (req) => (given && req.thread === who && (req.responseFormat?.name ?? 'reply') === 'reply' ? Promise.resolve({ content: given.shift() ?? shown('pass()'), toolCalls: [] })
 		: dry && / of /.test(req.thread ?? '') ? Promise.resolve({ content: verdict(req), toolCalls: [] })
 			: dry ? new Promise((done) => setTimeout(done, DRY_REPLY)).then(() => chat(req)) : chat(req));

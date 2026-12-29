@@ -144,22 +144,22 @@ export interface MindEvent {
 };
 
 /** A {@link MindEvent} as a mind holds it: its text by id, whom it is about, and who perceived it. */
-export type HeldEvent = Omit<MindEvent, 'text' | 'turn' | 'knownBy'> & { text:TextWithIDs; who:string[]; knownBy:string[]; turn?:HeldTurn };
+export interface HeldEvent extends Omit<MindEvent, 'text' | 'turn' | 'knownBy'> { text:TextWithIDs; who:string[]; knownBy:string[]; turn?:HeldTurn }
 
 /** How a line was said, which each feature words its own way (`Feature.manner`): its tone, its speaker's feeling, the relay it came over. */
 export type Manner = Pick<ConversationTurn, 'as' | 'feeling' | 'via'>;
 
 /** A {@link ConversationTurn} as a host writes one: what was said may name others by id. */
-export type TurnDraft = Omit<ConversationTurn, 'text' | 'segments'> & { text:NamingText };
+export interface TurnDraft extends Omit<ConversationTurn, 'text' | 'segments'> { text:NamingText }
 
 /** A {@link ConversationTurn} as a mind holds it: what was said, by id. */
-export type HeldTurn = Omit<ConversationTurn, 'text' | 'segments'> & { text:TextWithIDs };
+export interface HeldTurn extends Omit<ConversationTurn, 'text' | 'segments'> { text:TextWithIDs }
 
 /** Text by id as a save keeps it (`T`'s `text`), read back as it was. */
 export type Saved<T extends { text:unknown }> = Omit<T, 'text' | 'segments'> & { text:JsonValue };
 
 /** A held event as a save keeps it. */
-export type HeldEventJSON = Omit<MindEvent, 'text' | 'turn' | 'knownBy' | 'lasts'> & { text:JsonValue; who:string[]; knownBy:string[]; turn?:Saved<ConversationTurn>; lasts?:number | null };
+export interface HeldEventJSON extends Omit<MindEvent, 'text' | 'turn' | 'knownBy' | 'lasts'> { text:JsonValue; who:string[]; knownBy:string[]; turn?:Saved<ConversationTurn>; lasts?:number | 'untilEnded' }
 
 /** One clearly heard line. Ids are real; each mind names them its own way when it shows the line. */
 export interface ConversationTurn {

@@ -6,7 +6,7 @@ export type JsonValue = string | number | boolean | null | JsonValue[] | { [key:
 /** One plain value: a dial's, one kept on an ID (`let PlaceA.count = 3`). */
 export type Scalar = string | number | boolean;
 
-export type JsonSchema = {
+export interface JsonSchema {
 	type?:string | string[];
 	properties?:{ [property:string]:JsonSchema };
 	required?:string[];
@@ -24,7 +24,7 @@ export type JsonSchema = {
 	minItems?:number;
 	maxItems?:number;
 	title?:string;
-};
+}
 
 export function extractJson(text:string):unknown {
 	const trimmed = text.trim();

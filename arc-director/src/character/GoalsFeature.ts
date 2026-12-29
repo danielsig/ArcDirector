@@ -5,10 +5,10 @@ import type { Mind } from '../mind/mind.js';
 import type { Goal, PersonaGoal } from './character-types.js';
 
 /** What `withGoals` takes. */
-export type GoalsOptions<TEntity = unknown> = {
+export interface GoalsOptions<TEntity = unknown> {
 	/** Each goal as it is reached, with the id of the mind whose goal it was: a cheer, a line on the screen. Adds a listener. */
 	onReached?:(id:string, goal:Goal<TEntity>)=>void;
-};
+}
 
 /**
  * Goals reached: each goal whose `until` is met, asked as often as minds' watches are sampled (a view per character is not

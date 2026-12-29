@@ -9,14 +9,13 @@ import { Mind, mindTools, type MindDeps, type MindModel, type MindSettings } fro
 import type { TalkFeature } from '../mind/TalkFeature.js';
 
 /** What a solo character takes: its own options, its persona, its mind's settings and services, and the one model it thinks with. */
-export type SoloOptions<TEntity> = Omit<CharacterOptions<TEntity>, 'talk'> & Omit<MindDeps<TEntity>, 'thinksWith'> & PersonaSpec & MindSettings
-	& Partial<Omit<MindModel, 'run'>> & {
-		provider:InferenceProvider;
-		modelID?:string;
-		talk?:TalkFeature<TEntity>;
-		/** The pool its memories are kept in, for a caller that saves it (`MemoryPool.toJSON`). Default: one of its own. */
-		pool?:MemoryPool;
-	};
+export interface SoloOptions<TEntity> extends Omit<CharacterOptions<TEntity>, 'talk'>, Omit<MindDeps<TEntity>, 'thinksWith'>, PersonaSpec, MindSettings, Partial<Omit<MindModel, 'run'>> {
+	provider:InferenceProvider;
+	modelID?:string;
+	talk?:TalkFeature<TEntity>;
+	/** The pool its memories are kept in, for a caller that saves it (`MemoryPool.toJSON`). Default: one of its own. */
+	pool?:MemoryPool;
+}
 
 /**
  * A character with a mind of its own, wired without a director: for tests and scripts. It has every mind's own tools

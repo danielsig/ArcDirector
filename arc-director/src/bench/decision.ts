@@ -517,7 +517,7 @@ export const DECISION_BENCH:DecisionCase[] = [
 ];
 
 /** A decision as the director asks it: its first question, the verbs its choices read by, and `me`'s view. */
-export interface CaseQuestion {
+export interface DecisionQuestion {
 	prompt:ChoicePrompt;
 	verbs:VerbRegistry;
 	catalog:Catalog;
@@ -533,7 +533,7 @@ function verbsOf(own:{ [verb:string]:VerbDef } = {}):VerbRegistry {
 }
 
 /** What a System One is asked for `scene`, `me`'s: its scene in a catalog, worded by {@link choicePrompt}, its goal's names first in a list. */
-export function caseQuestion(me:Scene['me'], scene:DecisionScene):CaseQuestion {
+export function decisionQuestion(me:Scene['me'], scene:DecisionScene):DecisionQuestion {
 	const verbs = verbsOf(scene.verbs);
 	const catalog = sceneCatalog({ ...scene, me: { ...me, ...scene.hp ? { hp: scene.hp } : {} } });
 	const choices = mapValues(scene.choices, (arc) => parseArcText(arc, verbs));
@@ -588,7 +588,7 @@ export async function benchSystemOne(
 		level: c.level,
 		run: async (time, repeat) => {
 			const scene = c.scene(new CaseDraw(c.me.id, seed, repeat));
-			const { prompt, verbs, catalog } = caseQuestion(c.me, scene);
+			const { prompt, verbs, catalog } = decisionQuestion(c.me, scene);
 			const rounds = roundsOf(prompt);
 			let score = 1;
 			for (const round of range(rounds)) {

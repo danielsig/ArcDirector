@@ -43,7 +43,7 @@ export function unitsKernels<TEntity>(commanderID:string, characters:readonly Ch
 	return { bindings: { units: asList(units) }, listCap: Math.max(LIST_CAP, characters.length) };
 }
 
-export function asList(entities:ExprEntity[]):ExprVal {
+function asList(entities:ExprEntity[]):ExprVal {
 	return {
 		kind: 'list',
 		value: entities.map((e) => ({ kind: 'entity' as const, value: e })),

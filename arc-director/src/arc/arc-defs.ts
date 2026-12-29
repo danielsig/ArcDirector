@@ -29,7 +29,7 @@ export function defOf(step:Step):Def | undefined {
 }
 
 /** A macro as a verb of its runner's own: its params its args, by position, its steps in its help line. */
-export function defVerb(def:Def, verbs:VerbRegistry):VerbDef {
+function defVerb(def:Def, verbs:VerbRegistry):VerbDef {
 	return {
 		args: Object.fromEntries(def.params.map((param) => [param, 'id'])),
 		help: `yours: ${formatArc(def.arc ?? [], verbs)}`,
@@ -58,7 +58,7 @@ export function expandDef(def:Def, args:{ readonly [arg:string]:StepArg }, verbs
 		}
 		const filled = given.get(word);
 		return Array.isArray(filled) ? showIDList(filled as string[]) : typeof filled === 'string' || typeof filled === 'number' || typeof filled === 'boolean' ? String(filled) : word;
-	}, false);
+	}, (literal) => literal);
 	const fill = (value:StepArg, kind:string, s:Step, key:string):StepArg => {
 		if (isArc(value)) {
 			return value.map(step);

@@ -106,7 +106,7 @@ export function memoWorld<TEntity, TPoint extends Vec = Vec>(world:RouteWorld<TE
 }
 
 /** Where a search ends. */
-export type RouteGoal = {
+export interface RouteGoal {
 	/** True once `point` counts as arrived. */
 	reached(point:Vec):boolean;
 	/** Never more than the cost left from `point`, or the route found may not be the cheapest. */
@@ -120,7 +120,7 @@ export type RouteGoal = {
 	 * bank, the front of a seller's counter).
 	 */
 	size?:number;
-};
+}
 
 /** Within `near` of `to`, where a thing reaching `size` around it stands. */
 export function pointGoal(to:Vec, near = 0, size = 0):RouteGoal {
@@ -343,7 +343,7 @@ function routeTo<TPoint extends Vec>(end:Node<TPoint>):Route<TPoint> {
 }
 
 /** A node a scout passed: how far it had gone there, and the share of its steps out that are open (1: no wall at hand). */
-export type Scouted<TPoint extends Vec = Vec> = { point:TPoint; gone:number; openness:number };
+export interface Scouted<TPoint extends Vec = Vec> { point:TPoint; gone:number; openness:number }
 
 /**
  * A scout for `who` from `from`, sent out on as many headings as asked: the nodes it passes heading `way` (a unit

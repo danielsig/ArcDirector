@@ -5,15 +5,15 @@ import type { ChatContent, ChatMessage, ChatRequest, ChatResponse, ToolCall, Too
 type Json = { [key:string]:unknown };
 
 /** What a request runs with, as the provider decided it; each wire writes it in its own fields. */
-export type WireAsk = {
+export interface WireAsk {
 	/** The reasoning effort, when the model lists the options it takes. */
 	reasoning?:ReasoningOption;
 	/** A `/no_think` model's template switch: true to think, false not to, unset for other models. */
 	templateReasoning?:boolean;
-};
+}
 
 /** A streamed reply as it comes in, one event at a time. */
-export type WireFold = {
+export interface WireFold {
 	/** Takes one event, and says whether it held a piece of the answer or of the reasoning. */
 	take(ev:Json):'answer' | 'reasoning' | undefined;
 	/** The reasoning so far. */
@@ -22,13 +22,13 @@ export type WireFold = {
 	readonly answering:boolean;
 	/** What the stream added up to, shaped as the endpoint's whole reply, or undefined when it held none. */
 	reply(last:Json | undefined):Json | undefined;
-};
+}
 
 /**
  * One of the two OpenAI-style chat endpoints: how a request is written for it, and how its reply reads, streamed or
  * whole. `HttpProvider` picks one per request and keeps what they share: sampling, the output cap, retries, timings.
  */
-export type Wire = {
+export interface Wire {
 	readonly path:string;
 	/** The field the output cap goes in. */
 	readonly capField:string;
@@ -40,7 +40,7 @@ export type Wire = {
 	fold(onAnswer:(text:string)=>void):WireFold;
 	/** A whole reply's answer, without timings: those depend on how it was sent. */
 	parse(json:Json):ChatResponse;
-};
+}
 
 /**
  * Both endpoints take an effort in OpenAI's words: the responses API as `reasoning: { effort }` (a bare option is a

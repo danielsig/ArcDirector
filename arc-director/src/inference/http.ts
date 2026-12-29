@@ -60,7 +60,7 @@ function isVramError(msg:string):boolean {
 }
 
 /** What one model on a server runs with. Unset fields fall back to the provider's own config. */
-export type ModelSettings = {
+export interface ModelSettings {
 	contextLength?:number;
 	enableReasoning?:boolean;
 	reasoningEffort?:ReasoningEffort;
@@ -93,12 +93,12 @@ export type ModelSettings = {
 	maxParallel?:number;
 	/** How LM Studio loads it besides, over the provider's own `load`. */
 	load?:Omit<HttpLoadConfig, 'contextLength' | 'parallel'>;
-};
+}
 
 /** A reply as it came over the wire, or the reasoning so far when the reasoning budget cut it off. */
 type Got = { json:{ [key:string]:unknown }; firstMs?:number; wallMs:number; cutReasoning?:string; grammarRefused?:string };
 
-export type HttpProviderConfig = {
+export interface HttpProviderConfig {
 	baseURL?:string;
 	apiKey?:string;
 	fetch?:typeof fetch;
@@ -141,7 +141,7 @@ export type HttpProviderConfig = {
 	 * it reasons. Unset, no grammar is sent, and {@link HttpProvider.takesGrammar} says no.
 	 */
 	grammarField?:string;
-};
+}
 
 /** `messages` with the model's reasoning turned off: `/no_think` at the end of the first system message, or a system message of its own. */
 function withoutReasoning(messages:ChatMessage[]):ChatMessage[] {

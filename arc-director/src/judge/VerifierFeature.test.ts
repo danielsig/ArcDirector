@@ -23,8 +23,8 @@ class CriteriaLog extends Feature<string> {
 	}
 }
 
-const CRITERIA = '{"steps":[{"verb":"criteria","text":"a Bench stands by the Well"}]}';
-const FIX = '{"steps":[{"verb":"fix","what":"a second Bench","where":"Well"}]}';
+const CRITERIA = '{"steps":[{"verb":"set_criteria","text":"a Bench stands by the Well"}]}';
+const FIX = '{"steps":[{"verb":"fix_build","what":"a second Bench","where":"Well"}]}';
 
 /**
  * A meadow with a Well, whose gamemaster builds a Bench when asked, then waits; its verifier writes the criteria, then answers
@@ -59,11 +59,11 @@ async function meadow(checks:string[], options:VerifierOptions<string> = {}, his
 			}
 			if (prompt.includes('Which parts may not run?')) {
 				guarded.push(prompt);
-				return { content: '{"steps":[{"verb":"approve"}]}', toolCalls: [] };
+				return { content: '{"steps":[{"verb":"approve_build"}]}', toolCalls: [] };
 			}
 			if (prompt.includes('Are the criteria met now?')) {
 				checked.push(req);
-				return { content: checks.shift() ?? '{"steps":[{"verb":"approve"}]}', toolCalls: [] };
+				return { content: checks.shift() ?? '{"steps":[{"verb":"approve_build"}]}', toolCalls: [] };
 			}
 			thoughts.push(req);
 			return { content: builds.shift() ?? 'wait()', toolCalls: [] };
@@ -209,10 +209,10 @@ describe('VerifierFeature', () => {
 	});
 
 	it('takes back a reverted commit and every one after it, offered only where the map keeps its history', async () => {
-		const { director, gamemaster, checked, told, applied, settle } = await meadow(['{"steps":[{"verb":"revert","commit":1,"why":"start over"}]}'], {}, true);
+		const { director, gamemaster, checked, told, applied, settle } = await meadow(['{"steps":[{"verb":"revert_build","commit":1,"why":"start over"}]}'], {}, true);
 		await gamemaster.mind.thinkNow();
 		await settle(() => told.length > 0);
-		assert.match(JSON.stringify(checked[0].responseFormat?.schema), /"revert"/);
+		assert.match(JSON.stringify(checked[0].responseFormat?.schema), /"revert_build"/);
 		assert.match(chatContentText(checked[0].messages[1].content), /Commits of this task, oldest first:\n\t1: made Bench1/);
 		assert.deepEqual(applied, [{ Bench1: null }]);
 		assert.deepEqual(told, ['major Commit 1 and every one after it were taken back: start over']);
@@ -220,7 +220,7 @@ describe('VerifierFeature', () => {
 	});
 
 	it('checks again after a revert of a commit there is not, as after no verdict', async () => {
-		const { gamemaster, checked, told, log, applied, settle } = await meadow(['{"steps":[{"verb":"revert","commit":9,"why":"start over"}]}', '{"steps":[{"verb":"approve"}]}'], {}, true);
+		const { gamemaster, checked, told, log, applied, settle } = await meadow(['{"steps":[{"verb":"revert_build","commit":9,"why":"start over"}]}', '{"steps":[{"verb":"approve_build"}]}'], {}, true);
 		await gamemaster.mind.thinkNow();
 		await settle(() => log.verdicts.length > 0);
 		assert.equal(checked.length, 2);
@@ -230,8 +230,8 @@ describe('VerifierFeature', () => {
 	});
 
 	it('sees and takes back only the commits of the task at hand, not what was built for one before', async () => {
-		const revert = (commit:number):string => `{"steps":[{"verb":"revert","commit":${commit},"why":"nobody asked for it"}]}`;
-		const { director, gamemaster, checked, told, log, applied, settle } = await meadow(['{"steps":[{"verb":"approve"}]}', revert(1), revert(2)], {}, true, 0, ['spawn(Bench, from=Well, distance=3)', 'spawn(Bench, from=Well, distance=6)']);
+		const revert = (commit:number):string => `{"steps":[{"verb":"revert_build","commit":${commit},"why":"nobody asked for it"}]}`;
+		const { director, gamemaster, checked, told, log, applied, settle } = await meadow(['{"steps":[{"verb":"approve_build"}]}', revert(1), revert(2)], {}, true, 0, ['spawn(Bench, from=Well, distance=3)', 'spawn(Bench, from=Well, distance=6)']);
 		await gamemaster.mind.thinkNow();
 		await settle(() => log.verdicts.length > 0);
 		gamemaster.mind.pushEvent({ kind: 'HeardSpeech', text: (name) => `${name('Player')} says: "Put one by the gate too."`, who: ['Player'], turn: { speakerID: 'Player', text: 'Put one by the gate too.' } });

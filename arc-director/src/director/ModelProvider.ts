@@ -11,7 +11,7 @@ import { ModelRole } from './ModelRole.js';
 import { isEqual } from '../utils/collections.js';
 
 /** One model on a provider, by role, and what it runs with (the README's Inference); a mind never changes these. */
-export type ModelSpec = {
+export interface ModelSpec {
 	/** Default: the provider's pick (LM Studio: its best loaded chat model). */
 	id?:string;
 	/** The one model every memory is embedded with. */
@@ -55,10 +55,10 @@ export type ModelSpec = {
 	 * cut to. Default {@link DEFAULT_MAX_OPTIONS_PER_PICK}; a chat model takes at most 26, one letter each.
 	 */
 	maxOptionsPerPick?:number;
-};
+}
 
 /** What every provider's `add*` takes: its name (default its kind), and its models by role, an id or a spec. */
-export type ProviderConfig = { name?:string; models?:{ readonly [name:string]:string | ModelSpec } };
+export interface ProviderConfig { name?:string; models?:{ readonly [name:string]:string | ModelSpec } }
 
 export const DEFAULT_MAX_PARALLEL = 4;
 
@@ -69,7 +69,7 @@ export function isChatModel(model:Pick<ModelSpec, 'embedding' | 'transcription' 
 export const DEFAULT_BATCH_WAIT = 20;
 
 /** A model once its provider answered, as every director sharing the provider sees it. `name` is its role. */
-export type ProvidedModel = Required<Pick<ModelSpec, 'id' | 'reasoning' | 'prompt' | 'sampling' | 'embedding' | 'transcription' | 'speech' | 'maxOptionsPerPick'>> & {
+export interface ProvidedModel extends Required<Pick<ModelSpec, 'id' | 'reasoning' | 'prompt' | 'sampling' | 'embedding' | 'transcription' | 'speech' | 'maxOptionsPerPick'>> {
 	name:string;
 	vision:boolean;
 	contextLength?:number;
@@ -86,7 +86,7 @@ export type ProvidedModel = Required<Pick<ModelSpec, 'id' | 'reasoning' | 'promp
 	systemOneURL?:string;
 	/** Shared by every role with its id on this provider; `maxParallel` of them. */
 	slots:ModelSlots;
-};
+}
 
 /**
  * A transport (`InferenceProvider`) and its models by role, each looked up once, with its slots. Nothing of a
@@ -111,7 +111,7 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 	 * `_options`: what reaches its models, which `sameAs` compares (everything its `add*` took but its models).
 	 * `systemOne`: what a provider that only picks (Jev) picks with, under its one role, its name.
 	 */
-	constructor(public readonly name:string, public readonly transport:TTransport, private readonly _options:{ [key:string]:unknown } = {}, public readonly systemOne?:SystemOne) {}
+	constructor(public readonly name:string, public readonly transport:TTransport, private readonly _options:object = {}, public readonly systemOne?:SystemOne) {}
 
 	public get roles():string[] {
 		return [...this._specs.keys()];
@@ -138,8 +138,10 @@ export class ModelProvider<TTransport extends InferenceProvider = InferenceProvi
 
 	/** Whether `other` reaches its models as this one does: the same kind, with the same settings. */
 	public sameAs(other:ModelProvider):boolean {
+		const mine:{ readonly [key:string]:unknown } = { ...this._options };
+		const theirs:{ readonly [key:string]:unknown } = { ...other._options };
 		return other.constructor === this.constructor && other.name === this.name
-			&& Object.keys({ ...this._options, ...other._options }).every((key) => key === 'models' || isEqual(this._options[key], other._options[key]));
+			&& Object.keys({ ...mine, ...theirs }).every((key) => key === 'models' || isEqual(mine[key], theirs[key]));
 	}
 
 	/** Its models from `config` from now on: each added again, and roles it leaves out dropped. */

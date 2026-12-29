@@ -3,7 +3,7 @@ import './director/shortcuts.js';
 
 export * from './host.js';
 
-export type { JsonSchema } from './json.js';
+export type { JsonSchema, Scalar } from './json.js';
 export { pascalCase, sameWords, wordKey, wordsOf } from './text.js';
 export { seeded, seedOf } from './random.js';
 
@@ -33,8 +33,8 @@ export {
 export type { Arc, CountMap, Step, StepArg } from './arc/arc-types.js';
 export { arcSteps, firstStep, isArc } from './arc/arc-types.js';
 export { ArcError, BlockedArcError } from './arc/arc-types.js';
-export { Channel } from './arc/Channel.js';
-export { VerbRegistry, STOCK_VERBS, STOCK_MOVE_VERBS, STOCK_ITEM_VERBS, STOCK_TRADE_VERBS, STOCK_HOLDER_VERBS, STOCK_MIND_VERBS, STOCK_ARC_VERBS, CHOOSE_VERB, GROUP_VERB, PASS_VERB, STOCK_VERB_DEFS, MIND_ONLY_VERBS, type StockVerb, type VerbArgMap, type VerbDef } from './arc/stock-verbs.js';
+export { Channel, type ChannelTest, type FreeChannels } from './arc/Channel.js';
+export { VerbRegistry, STOCK_VERBS, STOCK_MOVE_VERBS, STOCK_ITEM_VERBS, STOCK_TRADE_VERBS, STOCK_HOLDER_VERBS, STOCK_MIND_VERBS, STOCK_ARC_VERBS, CHOOSE_VERB, GROUP_VERB, PASS_VERB, STOCK_VERB_DEFS, MIND_ONLY_VERBS, type StockVerb, type VerbArgMap, type VerbDef, type WhenArgIs, type WhenInside } from './arc/stock-verbs.js';
 export type { ArgCheck, ArgConstraint, ArgPath } from './arc/constraints.js';
 export { replySchema, verbHelp } from './arc/schema.js';
 export { replyGrammar } from './arc/reply-grammar.js';
@@ -47,7 +47,7 @@ export {
 	FORGETFULNESS, MemoryPool, MemorySharing, MemoryStore, recallChance, FORGOTTEN, type MemoryCategory, type MemoryDraft, type MemoryHolding, type MemoryJSON, type MemoryRecord, type Meaning, type RestsOn,
 } from './memory/store.js';
 
-export type { SightOpts, SightClause, Grouper, GrouperCtx, SeenGroup } from './perception/perception-types.js';
+export type { SightOpts, SightClause, Grouper, GrouperCtx, SeenControl, SeenGroup } from './perception/perception-types.js';
 export { Grouping, Relation } from './perception/perception-types.js';
 export { defaultLandmarkTier, groundAndFigure } from './perception/ground.js';
 export { bareName } from './perception/lod.js';
@@ -57,7 +57,7 @@ export { AUDIBLE, DEFAULT_HEARING, LOUD, loudnessFor, type SoundListener, type S
 export { formatInventory, InventoryFeature, itemText, rowsOf } from './perception/carrying.js';
 
 export type { ConversationTurn, FollowUpOptions, LookupRound, ProgramEnd, StepFailure } from './mind/mind-types.js';
-export { GOAL_PINNED_THOUGHTS, SPAWN_VERB, TUNE_VERB, type Identity, type Watches } from './character/character-types.js';
+export { GOAL_PINNED_THOUGHTS, type Identity, type Watches } from './character/character-types.js';
 export { Knows, KNOWS_ALL, NameBook, STRANGER, type Heard, type NameBookJSON, type Naming } from './character/NameBook.js';
 export type { TextSegment } from './character/text-with-ids.js';
 export { Persona, type PersonaJSON, type PersonaSpec } from './character/Persona.js';
@@ -81,7 +81,7 @@ export {
 } from './mind/knowledge.js';
 export { type ArcPick, type LastChoice, type Picked, type Reaction } from './arc/run.js';
 export { runArc } from './arc/arc-machine.js';
-export { DEFAULT_MIN_CHOICES, MAX_CHOICES } from './arc/choose.js';
+export { DEFAULT_MIN_CHOICES, MAX_CHOICES, type ChoiceCount } from './arc/choose.js';
 export { PICK_FUNCTION } from './expr/expr-types.js';
 export { ChatSystemOne, Jev, JevSystemOne, ModelSystemOne, type DecidingModel, type JevConfig, type JevOpts, type PickChat, type PickTurn } from './inference/system-one.js';
 export { DEFAULT_REASONING_INSTRUCTIONS, DEFAULT_VERB_INSTRUCTIONS, DEFAULT_COLLECTIVE_INSTRUCTIONS, showArc, type ReasoningInstructions } from './mind/prompt.js';
@@ -95,8 +95,8 @@ export {
 } from './expr/index.js';
 export type { Stringifiers } from './perception/stringifiers.js';
 export {
-	PriorityMindQueue, SimpleMindQueue, type PriorityMindQueueOpts, type SimpleMindQueueOpts, type ThoughtRow,
-	type MayThink, type MindQueue, type MindQueueOpts,
+	PriorityMindQueue, SimpleMindQueue,
+	type MayThink, type MindQueue, type MindQueueOptions,
 } from './think/queue.js';
 export {
 	Collective, STOCK_COLLECTIVE_VERBS, STOCK_COLLECTIVE_VERB_DEFS, STOCK_FORMATION_VERBS, shortTag, OwnMindFeature, type OwnMindCase, type OwnMindOptions, type CollectiveJSON,
@@ -124,7 +124,7 @@ export { Automaton, type AutomatonJSON } from './world/Automaton.js';
 export { ThingValues, type ThingValuesJSON } from './world/ThingValues.js';
 export { STOCK_VALUE_TYPES } from './world/value-spec.js';
 export { VerbConstraintsFeature, type VerbConstraint, type VerbConstraints } from './director/VerbConstraintsFeature.js';
-export { AsyncWatchesFeature, type AsyncWatchOptions } from './director/AsyncWatchesFeature.js';
+export { AsyncWatchesFeature, type AsyncWatchesOptions } from './director/AsyncWatchesFeature.js';
 export { SeemsFeature, type SeemsAsk, type SeemsOptions } from './mind/SeemsFeature.js';
 export { DiceFeature, MAX_DICE, MAX_SIDES, parseDice, rollDice, type DiceOptions, type DiceTerm } from './mind/DiceFeature.js';
 export { QuestsFeature, QUEST_VERB_DEFS, type QuestEvent, type QuestGivingUp, type QuestRecord, type QuestsJSON, type QuestsOptions, type ThreadTries } from './character/QuestsFeature.js';
@@ -139,16 +139,15 @@ export { isSameState, REMAINING, type ItemValue } from './world/item-state.js';
 export { RecipesFeature, type Making, type Recipe } from './world/RecipesFeature.js';
 export { ReachabilityFeature, type ReachabilityOptions } from './world/ReachabilityFeature.js';
 export { SimulationFeature, type SimCall, type SimMeasures, type SimStage, type SimTemplate, type SimulationOptions, type WorldSim } from './world/SimulationFeature.js';
-export { MapHistory, type Changes, type MapHistoryJSON, type MapValues } from './world/MapHistory.js';
+export type { Changes, MapHistoryJSON, MapValues } from './world/MapHistory.js';
 export { JudgeFeature, type CaseQuestion, type OpenFix } from './judge/JudgeFeature.js';
 export { GUARD_OF_INVENTIONS, GuardFeature, INVENTION_GUARD, INVENTION_RULE, type GuardCase, type GuardOptions, type Invention, type InventionsOptions } from './judge/GuardFeature.js';
 export { VERIFIED_VERBS, VerifierFeature, type VerifierOptions } from './judge/VerifierFeature.js';
 export { ReviewerFeature, type ReviewerOptions } from './judge/ReviewerFeature.js';
-export { GUARDED_VERBS, INVENTED_VERBS, type JudgeVerb } from './judge/judge-verbs.js';
+export { GUARDED_VERBS, type JudgeVerb } from './judge/judge-verbs.js';
 export type { CriteriaVerdict, JudgeAlways, JudgeAsk, JudgeOptions, JudgeToolCalls, JudgeToolSpec } from './judge/judge-types.js';
 export { ShownAnswer } from './mind/ShownAnswer.js';
 export { SenseReading } from './mind/SenseReading.js';
-export { sectionsOf, type PromptSections } from './director/prompt-sections.js';
 export { SightFeature, type Look, type NoticeRule, type SightOptions } from './perception/SightFeature.js';
 export { SIGHT_RELEVANCE, SightReason, type SightNear } from './perception/relevance.js';
 export { HearingFeature, type HearingOptions } from './perception/HearingFeature.js';
@@ -156,16 +155,17 @@ export { RelaysFeature, type RelaySpec, type RelaysOptions } from './perception/
 export { CueKind, cutRecording, searchRecording, transcriptOf, type Cue, type Recording } from './perception/recordings.js';
 export { MapFeature } from './mind/MapFeature.js';
 export { ScreenshotFeature, type ScreenshotAsk, type ScreenshotOptions, type ScreenshotView } from './mind/ScreenshotFeature.js';
-export { SvgPerceptionFeature, type SvgPerception, type SvgPerceptionOptions } from './mind/SvgPerceptionFeature.js';
+export { SVGPerceptionFeature, type SVGPerception, type SVGPerceptionOptions } from './mind/SVGPerceptionFeature.js';
 export { RTSFeature } from './rts/RTSFeature.js';
 export { KnowledgeFeature, DEFAULT_MENTION_CAP, type KnowledgeOptions } from './mind/KnowledgeFeature.js';
-export { SkillsFeature, type Skill } from './mind/SkillsFeature.js';
+export { SkillsFeature, type MeaningOptions, type Skill } from './mind/SkillsFeature.js';
 export { TalkFeature, type SpokenLabel, type TalkOptions } from './mind/TalkFeature.js';
-export { DEFAULT_MAX_VOCABULARY, DEFAULT_MIN_SPEECH, DEFAULT_SILENCE, STTFeature, type SpokenLine, type STTOptions, type TranscriptionOptions } from './speech/STTFeature.js';
-export { DEFAULT_MAX_PENDING, TTSFeature, type TTSOptions } from './speech/TTSFeature.js';
+export { STTFeature, type SpokenLine, type STTOptions, type TranscriptionOptions } from './speech/STTFeature.js';
+export { TTSFeature, type TTSOptions } from './speech/TTSFeature.js';
 export { fromWav, secondsOf, toWav, type SpeechAudio } from './inference/speech-audio.js';
 export { OffersFeature } from './world/OffersFeature.js';
 export { WorldVerbsFeature, type WorldVerbsOptions } from './world/WorldVerbsFeature.js';
+export type { Found, WorldVerbTools } from './world/world-verbs.js';
 export { StealingFeature, STEAL_VERB_DEF, type StealingOptions } from './world/StealingFeature.js';
 export { Verbs } from './director/Verbs.js';
 export { Registry } from './director/Registry.js';
@@ -174,7 +174,7 @@ export { RTS_COMMANDER_VERBS } from './rts/rts.js';
 export { STOCK_CITY_VERBS, STOCK_ECONOMY_VERBS, STOCK_RTS_VERB_DEFS, STOCK_RTS_VERBS, STOCK_SIDE_VERBS, STOCK_UNIT_VERBS, type StockRTSVerb } from './rts/rts-verbs.js';
 export type { KindSpec, Policy, WorkDone } from './rts/rts-types.js';
 export { GenreFeature, STOCK_MOBA_VERB_DEFS, STOCK_RPG_VERB_DEFS } from './genre/genre.js';
-export { ModelRegistry, type LiveModel } from './director/model-registry.js';
+export { ModelRegistry, type LiveModel, type PickAnswer, type PickAsker } from './director/model-registry.js';
 export { ModelRole } from './director/ModelRole.js';
 export { DEFAULT_BATCH_WAIT, DEFAULT_MAX_PARALLEL, ModelProvider, type ModelSpec, type ProvidedModel, type ProviderConfig } from './director/ModelProvider.js';
 export { ModelSlots, URGENT, type LeaseClaim, type ModelChat, type ModelLeases, type ModelRun } from './director/ModelSlots.js';
@@ -184,7 +184,7 @@ export type {
 	ArcRunnerOptions, ArcRunnerSpec, Condition, DirectorLog, Duration, InferClock, StockVerbArgs, StockVerbName, VerbArgs, VerbGate, AliasPart, VerbAlias,
 } from './director/director-types.js';
 
-export type { CrowdSettings, MoveOpts, ServingSpot } from './world/mover.js';
+export type { CrowdSettings, Destination, MoveOpts, ServingSpot } from './world/mover.js';
 export { type Offer, type OfferMatch } from './world/offers.js';
 export { awayGoal, findRoute, isOpen, pointGoal, type Blocked, type Route, type RouteGoal, type RouteWorld } from './world/route.js';
 export { LandPlan } from './land/LandPlan.js';

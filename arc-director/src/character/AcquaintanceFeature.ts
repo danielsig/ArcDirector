@@ -8,7 +8,7 @@ import { hand } from '../internals.js';
 import { uniq } from '../utils/collections.js';
 
 /** What `withAcquaintance` takes. */
-export type AcquaintanceOptions<TEntity = unknown> = {
+export interface AcquaintanceOptions<TEntity = unknown> {
 	/**
 	 * Who know each other wholly: everyone in a circle knows everyone else in it. An entry is a character's id, a
 	 * collective's (its characters) or a tag (whoever has it): `[['Mira', 'Bram'], ['villager']]`.
@@ -18,10 +18,10 @@ export type AcquaintanceOptions<TEntity = unknown> = {
 	knows?:(observer:NameObserver<TEntity>, target:NameTarget)=>readonly Knows[] | boolean | undefined;
 	/** Each time a character learns something of another in play. Adds a listener. */
 	onLearned?:(learnerID:string, ofID:string, learned:readonly Knows[])=>void;
-};
+}
 
 /** What talk asks of acquaintance (`internalsOf`). */
-export type AcquaintanceFields<TEntity> = FeatureFields<TEntity> & {
+export interface AcquaintanceFields<TEntity> extends FeatureFields<TEntity> {
 	/**
 	 * `line`, by id from a speaker's words (`book` their name book), as a listener whose book is `hears` takes it: a name
 	 * the speaker said, of one the listener cannot tell on sight, stays the word it heard (`Bram stole it`), so hearsay
@@ -36,7 +36,7 @@ export type AcquaintanceFields<TEntity> = FeatureFields<TEntity> & {
 	learning(learnerID:string, book:NameBook, ofID:string, learn:()=>Knows[]):(()=>void) | undefined;
 	/** {@link AcquaintanceFeature.introduced}. */
 	introduced(speakerID:string, spoken:string, to:readonly string[]):string[];
-};
+}
 
 /**
  * Who knows whom (`withAcquaintance({ circles })`): each character knows another's look, voice and name apart

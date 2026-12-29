@@ -1,10 +1,10 @@
 import type { ModelDownload } from './download.js';
 
 /** Where `addWllama`'s `loadingBar` shows its bars. */
-export type LoadingBarOptions = {
+export interface LoadingBarOptions {
 	/** An element of the page to put each bar in. Default: a small panel in the page's bottom-left corner. */
 	parent?:unknown;
-};
+}
 
 /** The few parts of the page's DOM a bar uses: the library runs outside browsers too, without the DOM's types. */
 type PageNode = {

@@ -42,7 +42,7 @@ export type Destination = { target:string } | { point:Vec };
  */
 export type MoveDest = Destination | { goal:()=>RouteGoal | undefined; noWay:(why:NamingText)=>NamingText; to?:readonly string[] };
 
-export type MoveOpts = {
+export interface MoveOpts {
 	/** Arrive this close. Default: in reach (`getReach`) for a target; for a point, when `steerToward` says the character is there. */
 	within?:number;
 	/** What it reaches with, for `getReach`: an item or a verb. Default for a verb's move: its `with`, else the verb. */
@@ -53,7 +53,7 @@ export type MoveOpts = {
 	check?:()=>string | undefined;
 	/** How it shares its target with others bound there. Default: the target character's, else the director's for this verb. */
 	crowd?:Crowd;
-};
+}
 
 /**
  * Where a target served one at a time (a `line`) has the one it serves stand, in its own frame: `ahead` paces in front
@@ -61,20 +61,20 @@ export type MoveOpts = {
  * both sizes (`Pose.size`, a vendor's out to its counter's front; half the crowd's spacing for one with none). A
  * shopkeeper beside a stall has an `aside`.
  */
-export type ServingSpot = { ahead?:number; aside?:number };
+export interface ServingSpot { ahead?:number; aside?:number }
 
 /** The crowd a move to `target` takes when its options name none. */
 export type CrowdOf = (verb:string, target:string)=>Crowd;
 
 /** A game's crowds, for `withWorldVerbs({ crowd })`: how characters bound for the same character share it. */
-export type CrowdSettings = {
+export interface CrowdSettings {
 	/** For a verb `verbs` does not name. Default `none`. */
 	crowd?:Crowd;
 	/** By the verb that moves them: `{ offer: 'line' }`. */
 	verbs?:{ [name:string]:Crowd };
 	/** Room between two in a line or a ring, in the world's units. Default 1. */
 	spacing?:number;
-};
+}
 
 type Errand = {
 	verb:string;

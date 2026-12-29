@@ -18,12 +18,12 @@ function knowledgeRecall(verbs:{ has(name:string):boolean }):string {
 }
 
 /** What `withKnowledge` takes. */
-export type KnowledgeOptions<TEntity = unknown> = {
+export interface KnowledgeOptions<TEntity = unknown> {
 	/** The articles, a list or one from a character's body. */
 	pages:KnowledgeSource<TEntity>;
 	/** Most articles shown per thought for names said or heard. Default {@link DEFAULT_MENTION_CAP}; 0 shows none. */
 	mentions?:number;
-};
+}
 
 /**
  * What minds know of the world (`withKnowledge({ pages })`): articles `recall` searches beside memory, and

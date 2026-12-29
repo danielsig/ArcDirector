@@ -3,7 +3,7 @@ import { formatArc } from '../arc/arc-format.js';
 import { isArc, type Arc, type ArcResult, type Step } from '../arc/arc-types.js';
 import { lawGroup, lawHandler, type Law } from '../arc/laws.js';
 import type { ArcHandler } from '../arc/run.js';
-import { ArcRunner, type ArcRunnerJSON, type ProgramState, type RunnerFields, type RunnerOptions } from '../character/arc-runner.js';
+import { ArcRunner, Meet, type ArcRunnerJSON, type ProgramState, type RunnerFields, type RunnerOptions } from '../character/arc-runner.js';
 import type { Character } from '../character/Character.js';
 import { hand, internalsOf } from '../internals.js';
 import { Mind, type MindJSON } from '../mind/mind.js';
@@ -38,17 +38,17 @@ const VOICE_VERBS = new Set<string>([
 ]);
 
 /** A collective's part of a save. Its characters are saved on their own and listed here by id. */
-export type CollectiveJSON = ArcRunnerJSON & {
+export interface CollectiveJSON extends ArcRunnerJSON {
 	mind:MindJSON;
 	/** Its characters' ids, in order. */
 	characters:string[];
 	commander?:string;
 	/** The group each of its characters is in, by id ({@link Collective.command}'s names): their tags say it too. */
 	groups?:{ [character:string]:string };
-};
+}
 
 /** What a collective's constructor hands its director: the director's only way into its private fields. */
-export type CollectiveFields<TEntity> = RunnerFields<TEntity> & {
+export interface CollectiveFields<TEntity> extends RunnerFields<TEntity> {
 	/** Its characters, in order. */
 	setCharacters(characters:Character<TEntity>[]):void;
 	/** The commander left: drop the post, stop the thought it was the voice for, and tell the host. */
@@ -62,13 +62,13 @@ export type CollectiveFields<TEntity> = RunnerFields<TEntity> & {
 	lawHandlersFor(member:Character<TEntity>, matches:(law:Law)=>boolean):ArcHandler[];
 	/** `step`, which its commander cannot run, run by one of its units ({@link Collective.handToUnit}). */
 	handToUnit(step:Step, signal?:AbortSignal):Promise<ArcResult> | undefined;
-};
+}
 
-export type CollectiveOptions<TEntity = unknown> = RunnerOptions<TEntity> & {
+export interface CollectiveOptions<TEntity = unknown> extends RunnerOptions<TEntity> {
 	/** The director it is in: its world, its runners, and what its features say of the roster. */
 	director:ArcDirector<TEntity>;
 	mind?:Mind<TEntity>;
-};
+}
 
 /**
  * Characters sharing one mind. The mind's arcs run on the `commander`, or on the collective itself while it has
@@ -228,7 +228,7 @@ export class Collective<TEntity = unknown> extends ArcRunner<TEntity> {
 		if (!unit.runs(arc)) {
 			internalsOf(this._director).tell('onThought', { kind: 'command', who: this.voice.id, to: [unit.id], arc, text: formatArc(arc, this.verbs) });
 		}
-		const done = this.send(unit, arc, undefined, [unit.id], false);
+		const done = this.send(unit, arc, undefined, [unit.id], Meet.Merge);
 		const stopped = signal && new Promise<ArcResult>((resolve) => {
 			if (signal.aborted) {
 				resolve({ status: 'stopped', verb: step.verb });
@@ -338,26 +338,26 @@ export class Collective<TEntity = unknown> extends ArcRunner<TEntity> {
 	}
 
 	/**
-	 * Give each of `characters` but the commander `arc` as its program, replacing what it ran, or, to `append`, after
+	 * Give each of `characters` but the commander `arc` as its program, replacing what it ran, or, by `meet` (`Meet.Append`), after
 	 * it: its endless step ends, a loop at the end of its round (`ArcRunner.append`). Two or more sent together are a
 	 * group: called `group`, else what {@link groupFor} names them, and tagged so; one sent alone leaves its group.
 	 * The group's name, if they are one.
 	 */
-	public override command(characters:readonly Character<TEntity>[], arc:Arc, group?:string, append = false):string | undefined {
+	public override command(characters:readonly Character<TEntity>[], arc:Arc, group?:string, meet:Meet = Meet.Merge):string | undefined {
 		const troops = characters.filter((character) => this.takesOrders(character));
 		const squad = troops.map((character) => character.id);
 		const name = troops.length >= 2 ? this.groupFor(troops, group?.trim() || undefined) : undefined;
 		for (const character of troops) {
-			void this.send(character, arc, name, squad, append);
+			void this.send(character, arc, name, squad, meet);
 		}
 		return name;
 	}
 
 	/** `character` takes `arc` as its program, in group `name` or out of any, issued with `squad`: how these orders end. */
-	private send(character:Character<TEntity>, arc:Arc, name:string | undefined, squad:readonly string[], append:boolean):Promise<ArcResult> {
+	private send(character:Character<TEntity>, arc:Arc, name:string | undefined, squad:readonly string[], meet:Meet):Promise<ArcResult> {
 		this.joinGroup(character, name);
 		this._squads.set(character, squad);
-		return character.obey(arc, append);
+		return character.obey(arc, meet);
 	}
 
 	/** Its characters but the commander take its orders. */

@@ -102,8 +102,8 @@ export class SkillsFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	public override promptPart(mind:Mind<TEntity>):PromptPart | undefined {
-		// Only what it was asked last: a request that names no skill shows none (reaching back to "make a house" for "fix
-		// the furniture", it built a second house).
+		// Only what it was asked last: a request that names no skill shows none, so a skill for an earlier request ("make a
+		// house") is not followed for a later one ("fix the furniture").
 		const line = mind.memory.lastHeard();
 		const named = line === undefined ? [] : this.named(mind, line);
 		const meant = line === undefined ? undefined : this._meant.get(line);

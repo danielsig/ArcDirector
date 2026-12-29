@@ -12,7 +12,7 @@ import type { SceneSpot } from '../scenario/scene-world.js';
 import { sleep } from '../turn.js';
 import { baselineArc, BASELINES, BENCH_REPAIRS, benchArcs, playArc, playArcCase, playsOf, type ArcCase, type ArcPlay, type ArcScene } from './arc.js';
 import { ARC_BENCH } from './cases.js';
-import { benchSystemOne, caseQuestion, DECISION_BENCH, rotation, type DecisionCase } from './decision.js';
+import { benchSystemOne, decisionQuestion, DECISION_BENCH, rotation, type DecisionCase } from './decision.js';
 import { CaseDraw, DRAW_NAMES } from './Draw.js';
 import { GAMEMASTER_BENCH } from './gamemaster-cases.js';
 import { everydayMemories } from './memories.js';
@@ -83,7 +83,7 @@ function caseOf(req:ChatRequest, cases:ArcCase[]):ArcCase | undefined {
 
 /** How `c` ends when its arcs are `arcs`, one a thought. */
 function outcome(c:ArcCase, arcs:string | string[]):Promise<BenchOutcome> {
-	return playArcCase(c, scripted(arcs));
+	return playArcCase(c, { models: scripted(arcs) });
 }
 
 /** Every scene of every form of `c` at `seed`: each run its widest pick needs, each with its twin. */
@@ -372,7 +372,7 @@ describe('decision bench cases', () => {
 				assert.deepEqual(Object.keys(ratings).sort(), Object.keys(choices).sort(), `${at}: every choice rated`);
 				assert.ok([...Object.values(ratings), ...Object.values(whom ?? {})].every((r) => r >= 0 && r <= 1), `${at}: ratings from 0 to 1`);
 				assert.equal(Object.values(ratings).filter((r) => r === 1).length, 1, `${at}: one best choice`);
-				const { prompt } = caseQuestion(c.me, scene);
+				const { prompt } = decisionQuestion(c.me, scene);
 				assert.deepEqual(Object.keys(prompt.criteria).sort(), Object.keys(choices).sort(), `${at}: every choice can run and is shown`);
 				const candidates = Object.values(prompt.shown).flatMap((choice) => choice.lists.flatMap((list) => list.shortlist.map((one) => one.entity.id)));
 				assert.deepEqual(Object.keys(whom ?? {}).sort(), uniq(candidates).sort(), `${at}: everyone a list may come to is rated`);
@@ -616,10 +616,10 @@ describe('arc bench play', () => {
 	it('shows a program already running in the first prompt, and keeps it beside a pass()', async () => {
 		let first = '';
 		const running:ArcCase = { ...LEVER, scene: (draw) => ({ ...LEVER.scene(draw), twin: undefined, running: { arc: 'wait(seconds=5) && pull(target=Lever)', seconds: 1 } }) };
-		const ended = await playArcCase(running, model((req) => {
+		const ended = await playArcCase(running, { models: model((req) => {
 			first ||= talk(req);
 			return 'pass()';
-		}));
+		}) });
 		assert.match(first, /Your program, still running/);
 		assert.equal(ended, 'success', 'the program kept went on to pull the Lever');
 		assert.equal(baselineArc(playsOf(running, new CaseDraw('Ada', 0, 0))[0], 'idle'), 'pass()');
@@ -644,10 +644,10 @@ describe('arc bench play', () => {
 	it('thinks again after an arc that falls short, told how it went and seeing from where it stands', async () => {
 		const prompts:string[] = [];
 		const arcs = sceneOf('Petra').solution as string[];
-		const won = await playArcCase(arcCase('Petra'), model((req) => {
+		const won = await playArcCase(arcCase('Petra'), { models: model((req) => {
 			prompts.push(talk(req));
 			return arcs[Math.min(prompts.length - 1, arcs.length - 1)];
-		}));
+		}) });
 		assert.equal(won, 'success');
 		assert.equal(prompts.length, 2);
 		assert.match(prompts[1], /4-1-7/, 'the second thought reads what examine found');
@@ -656,10 +656,10 @@ describe('arc bench play', () => {
 	it('offers a case its own verbs, alias verbs and look-ahead tool, and an RTS squad the stock RTS verbs', async () => {
 		const promptOf = async (id:string):Promise<{ text:string; tools:string[] }> => {
 			let seen:{ text:string; tools:string[] } | undefined;
-			await playArcCase(changed(id, { thoughts: 1 }), model((req) => {
+			await playArcCase(changed(id, { thoughts: 1 }), { models: model((req) => {
 				seen ??= { text: talk(req), tools: (req.tools ?? []).map((t) => t.name) };
 				return 'wait(seconds=1)';
-			}));
+			}) });
 			return seen!;
 		};
 		assert.match((await promptOf('Wystan')).text, /quarry — breaks 2 Stone loose/);
@@ -678,7 +678,7 @@ describe('arc bench play', () => {
 
 	it('answers a look-ahead call from where the case stands', async () => {
 		let answer = '';
-		await playArcCase(changed('Fenwyn', { thoughts: 1 }), (director) => director
+		await playArcCase(changed('Fenwyn', { thoughts: 1 }), { models: (director) => director
 			.withMind({ arcFormat: ArcFormat.Unconstrained })
 			.addFake({ chat: (req) => {
 				const tool = req.messages.find((m) => m.role === 'tool');
@@ -687,16 +687,16 @@ describe('arc bench play', () => {
 				}
 				answer = chatContentText(tool.content);
 				return { content: 'wait(seconds=1)', toolCalls: [] };
-			}, vision: true, models: { main: { id: 'fake' } } }));
+			}, vision: true, models: { main: { id: 'fake' } } }) });
 		assert.match(answer, /^1\. take\(stones=2\): win \d+%/);
 	});
 
 	it('offers a squad only its own abilities, and tells its commander how idle fighters fight', async () => {
 		let prompt = '';
-		await playArcCase(changed('Sigmar', { thoughts: 1 }), model((req) => {
+		await playArcCase(changed('Sigmar', { thoughts: 1 }), { models: model((req) => {
 			prompt ||= talk(req);
 			return 'wait(seconds=1)';
-		}));
+		}) });
 		assert.match(prompt, /fire\(target\)/);
 		assert.doesNotMatch(prompt, /shoot\(target\)|Nested arc verbs/);
 		assert.match(prompt, /strike back at any foe in reach on your own/);

@@ -22,13 +22,13 @@ import { ArcFormat } from '../mind/mind-types.js';
  * How a guard answers. What a part does once it runs is not its to judge: the game turns down what cannot work, and a
  * Verifier checks the work, so a guard that weighs either turns good work down on a guess.
  */
-const GUARD_HOW = 'reject(part, why) only a part that breaks a rule, or does harm that cannot be taken back; else approve(). Taking away or changing what was built is no such harm: it can be built again. A part may use what the steps before it make. Whether it works, does all that was asked, or makes true what it says it will, is not yours to judge: the game turns down what cannot work, and the work is checked once it has run.';
+const GUARD_HOW = 'reject_plan(part, why) only a part that breaks a rule, or does harm that cannot be taken back; else approve_plan(). Taking away or changing what was built is no such harm: it can be built again. A part may use what the steps before it make. Whether it works, does all that was asked, or makes true what it says it will, is not yours to judge: the game turns down what cannot work, and the work is checked once it has run.';
 
 /**
  * How `InventionGuard`, the guard of what a writer that is no gamemaster makes or adds, answers: by the game's rules and what
  * the game says alone, holding no stance of its own, so every stance is a rule the game gives.
  */
-export const GUARD_OF_INVENTIONS = 'reject(part, why) only a part that makes, adds or undoes what a rule forbids its maker; else approve(). Judge by the rules and by what the game says alone: what no rule forbids may be made. A fact is what a rule is applied to, never a limit of its own. Whether a part works is not yours to judge: the game turns down what cannot work. A part may use what the steps before it make. In why, give the rule.';
+export const GUARD_OF_INVENTIONS = 'reject_plan(part, why) only a part that makes, adds or undoes what a rule forbids its maker; else approve_plan(). Judge by the rules and by what the game says alone: what no rule forbids may be made. A fact is what a rule is applied to, never a limit of its own. Whether a part works is not yours to judge: the game turns down what cannot work. A part may use what the steps before it make. In why, give the rule.';
 
 /** Most tokens `InventionGuard` reasons on a case unless the game says: weighing each rule against the parts takes room. */
 export const INVENTION_REASONING = 2048;
@@ -104,7 +104,7 @@ export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, Guard
 	private _allows:InventionsOptions<TEntity>['allows'] | undefined;
 
 	protected override get verdicts():readonly JudgeVerb[] {
-		return ['approve', 'reject'];
+		return ['approve_plan', 'reject_plan'];
 	}
 
 	protected override get kind():string {
@@ -155,7 +155,7 @@ export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, Guard
 	}
 
 	/**
-	 * The parts of `parts` judge `id` rejects, asked again once where its first answer is no verdict (approve or reject):
+	 * The parts of `parts` judge `id` rejects, asked again once where its first answer is no verdict (`approve_plan` or `reject_plan`):
 	 * with none still, every one of them, to be written again; and every one, with its why, where it rejects a part there
 	 * is none of. None where the thought was cut off.
 	 */
@@ -170,7 +170,7 @@ export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, Guard
 				question: 'Which parts may not run?',
 				signal: reply.signal,
 			});
-			const [approves, rejects] = [this.said(verdict, 'approve'), this.said(verdict, 'reject')];
+			const [approves, rejects] = [this.said(verdict, 'approve_plan'), this.said(verdict, 'reject_plan')];
 			// An approval beside a rejection of no part is no verdict either way.
 			const isTorn = approves.length > 0 && rejects.some((step) => !parts[Number(step.args.part) - 1]);
 			return approves.length + rejects.length > 0 && !isTorn ? verdict : undefined;
@@ -183,7 +183,7 @@ export class GuardFeature<TEntity = unknown> extends JudgeFeature<TEntity, Guard
 			// The one refusal that shows what was written: the text is not at fault, and a thought on a fresh thread sends it again unchanged.
 			return parts.map((part) => ({ steps: part, reason: `${UNCHECKED}\n${indented(reply.mind.shownSteps(part, runner.verbs, reply.mind.arcFormat))}\n` }));
 		}
-		const rejects = this.said(verdict, 'reject').map((step) => ({ part: parts[Number(step.args.part) - 1], why: String(step.args.why ?? '').trim() || 'rejected' }));
+		const rejects = this.said(verdict, 'reject_plan').map((step) => ({ part: parts[Number(step.args.part) - 1], why: String(step.args.why ?? '').trim() || 'rejected' }));
 		const stray = rejects.find(({ part }) => !part);
 		return stray ? parts.map((part) => ({ steps: part, reason: stray.why })) : rejects.map(({ part, why }) => ({ steps: part!, reason: why }));
 	}

@@ -1,23 +1,23 @@
 /** How far a {@link ModelDownload} has come. */
-export type DownloadProgress = {
+export interface DownloadProgress {
 	/** 0 to 1. */
 	progress:number;
 	/** What it is doing, as its runtime says it. */
 	text:string;
-};
+}
 
 /** What a {@link ModelDownload} tells: progress, then its end. Every callback is optional. */
-export type DownloadObserver = {
+export interface DownloadObserver {
 	next?(progress:DownloadProgress):void;
 	error?(err:unknown):void;
 	/** The model answers now. */
 	complete?():void;
-};
+}
 
-export type DownloadSubscription = {
+export interface DownloadSubscription {
 	unsubscribe():void;
 	readonly closed:boolean;
-};
+}
 
 /** How a download that was canceled ({@link ModelDownload.cancel}) ends: not a failure to show anyone. */
 export class DownloadCanceled extends Error {

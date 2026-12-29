@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ArcDirector } from '../director/ArcDirector.js';
 import '../director/shortcuts.js';
-import type { AsyncWatchOptions } from '../director/AsyncWatchesFeature.js';
+import type { AsyncWatchesOptions } from '../director/AsyncWatchesFeature.js';
 import { dummyEntity } from '../expr/natives.js';
 import type { ChatRequest } from '../inference/provider.js';
 import { sleep } from '../turn.js';
@@ -12,7 +12,7 @@ type Body = { id:string };
 const CHARACTERS = ['Ann', 'Bram', 'Cy'];
 
 /** Ann, Bram and Cy; every System One question answered by `answer` (a letter: A is yes), its requests kept in `asked`. */
-async function trio(asked:ChatRequest[], answer:()=>Promise<string> = async () => 'A', watches:AsyncWatchOptions = {}):Promise<ArcDirector<Body>> {
+async function trio(asked:ChatRequest[], answer:()=>Promise<string> = async () => 'A', watches:AsyncWatchesOptions = {}):Promise<ArcDirector<Body>> {
 	return new ArcDirector<Body>()
 		.withMind({ rethinkingThreshold: 0 })
 		.addFake({ chat: async (req) => {

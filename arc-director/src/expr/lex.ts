@@ -15,7 +15,7 @@ export type TokKind =
  * `i` is where the token starts in the source and `end` where it stops (a `str` token's `raw` drops its quotes). `nl`: a
  * line break stands between it and the token before. `hint`: why a `bad` token is not one.
  */
-export type Tok = { kind:TokKind; raw:string; n?:number; i:number; end:number; nl?:boolean; hint?:string };
+export interface Tok { kind:TokKind; raw:string; n?:number; i:number; end:number; nl?:boolean; hint?:string }
 
 const TWO:{ [symbol:string]:TokKind } = {
 	'&&': 'amp',
@@ -63,10 +63,10 @@ const WORDS:{ [word:string]:TokKind } = {
 	while: 'while',
 };
 
-/** Tokens a value ends with: after one `/` divides, and anywhere else it opens a regex literal, as in JavaScript. */
 /** What an escape in a quoted string stands for, where it is not the character itself: `\n` a new line, `\t` a tab. */
 const ESCAPES:{ readonly [letter:string]:string } = { n: '\n', t: '\t' };
 
+/** Tokens a value ends with: after one `/` divides, and anywhere else it opens a regex literal, as in JavaScript. */
 const VALUE_ENDS = new Set<TokKind>(['num', 'str', 'ident', 'true', 'false', 'null', 'undefined', 'rp', 'rb']);
 
 /** A character a value may start with: after a name, a `*` before one multiplies. */

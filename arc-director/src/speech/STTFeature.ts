@@ -17,11 +17,11 @@ const QUIETEST = 0.0002;
 /** Only a clip's first this many seconds of speech are written down. */
 const LONGEST = 30;
 /** {@link STTOptions.maxVocabulary}'s default. */
-export const DEFAULT_MAX_VOCABULARY = 50;
+const DEFAULT_MAX_VOCABULARY = 50;
 /** {@link STTOptions.silence}'s default. */
-export const DEFAULT_SILENCE = 0.1;
+const DEFAULT_SILENCE = 0.1;
 /** {@link STTOptions.minSpeech}'s default. */
-export const DEFAULT_MIN_SPEECH = 0.25;
+const DEFAULT_MIN_SPEECH = 0.25;
 
 /** A line spoken into a microphone, as it was made out, before it is said. */
 export interface SpokenLine {

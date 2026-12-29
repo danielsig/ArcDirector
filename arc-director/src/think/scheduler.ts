@@ -14,10 +14,10 @@ import type { Watches } from '../character/character-types.js';
  * recency holds its rank down; 0 (the default) neither. `rethinks: false` keeps the recency without the rethinks.
  * `skipStart` only counts when it is new.
  */
-export type EnsureOpts = { rethinks?:boolean; rethinkInterval?:number; skipMajor?:boolean; skipStart?:boolean };
+export interface EnsureOpts { rethinks?:boolean; rethinkInterval?:number; skipMajor?:boolean; skipStart?:boolean }
 
 /** Each mind's watch views by its id, built only for the minds whose watches are sampled (a `Map` will do). */
-export type WatchCatalogs = { get(mindID:string):Catalog | readonly Catalog[] | undefined };
+export interface WatchCatalogs { get(mindID:string):Catalog | readonly Catalog[] | undefined }
 
 /**
  * Why a mind is queued to think. `start`: once, when it joins, so it acts before anything happens to it. `arc`: its
@@ -32,16 +32,16 @@ export enum ThoughtReason {
 	Rethink = 'rethink',
 }
 
-export type ThoughtRow = {
+export interface ThoughtRow {
 	mindID:string;
 	score:number;
 	reason:ThoughtReason;
 	/** What called for it, in a few words for a log (`watch hurt`, `heard speech`, `arc ok at go_to`). */
 	why:string;
-};
+}
 
 /** Asked before a thought starts while an arc may still be running. */
-export type MayThink = {
+export interface MayThink {
 	mindID:string;
 	reason:ThoughtReason;
 	score:number;
@@ -50,9 +50,9 @@ export type MayThink = {
 	arc?:Arc;
 	/** Verbs on that arc, in order. Empty when `arc` is undefined. */
 	verbs:string[];
-};
+}
 
-export type MindQueueOpts = {
+export interface MindQueueOptions {
 	trueScore?:number;
 	epsilon?:number;
 	processInterval?:number;
@@ -61,10 +61,10 @@ export type MindQueueOpts = {
 	 * Return true to think (host should abort the arc if it cannot overlap). It may be asked many times of one thought.
 	 */
 	mayThink?:(ctx:MayThink)=>boolean;
-};
+}
 
 /** Interchangeable scheduler: the director keeps one, keyed by mind id. Each model's `maxParallel` caps its thoughts. */
-export type MindQueue = {
+export interface MindQueue {
 	mayThink:((ctx:MayThink)=>boolean) | undefined;
 	readonly inFlight:number;
 	isThinking(mindID:string):boolean;
@@ -110,9 +110,9 @@ export type MindQueue = {
 	drop(mindID:string):void;
 	/** As {@link drop}, and all else known of it goes too: joining again, it is a new mind, with its opening thought. */
 	forget(mindID:string):void;
-};
+}
 
-export type MindState = {
+export interface MindState {
 	watches:Watches;
 	/** It rethinks every `rethinkInterval`. */
 	rethinks:boolean;
@@ -129,7 +129,7 @@ export type MindState = {
 	/** Why the watch that scored highest at its last sampling would wake it (`watch hurt`, `until hasHeard`). */
 	topWatch?:string;
 	seq:number;
-};
+}
 
 /** A watch with no name, in a few words for a log. */
 function shortExpr(expr:string):string {
@@ -156,7 +156,7 @@ export abstract class MindScheduler implements MindQueue {
 	protected readonly executing = new Map<string, Arc>();
 	protected nextSeq = 1;
 
-	constructor(opts:MindQueueOpts = {}) {
+	constructor(opts:MindQueueOptions = {}) {
 		this.trueScore = clampTrueScore(opts.trueScore ?? DEFAULT_TRUE_SCORE);
 		this.epsilon = opts.epsilon ?? DEFAULT_EPSILON;
 		this.processInterval = opts.processInterval ?? 1;

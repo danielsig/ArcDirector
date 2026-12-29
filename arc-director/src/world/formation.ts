@@ -40,7 +40,7 @@ export function ringSlots(count:number, radius:number, plane:Plane):Vec[] {
 }
 
 /** Where each of `count` stands from the middle of `ranks` rows, `paces` apart, the first rank ahead in the way `ahead` faces. */
-export function blockSlots(count:number, paces:number, ranks:number, ahead:Vec, across:Vec):Vec[] {
+function blockSlots(count:number, paces:number, ranks:number, ahead:Vec, across:Vec):Vec[] {
 	const columns = Math.ceil(count / ranks);
 	const deep = Math.ceil(count / columns);
 	return [...Array(count).keys()].map((i) => add(across.map((v) => v * ((i % columns) - (columns - 1) / 2) * paces), ahead, ((deep - 1) / 2 - Math.floor(i / columns)) * paces));

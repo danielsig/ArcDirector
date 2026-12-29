@@ -13,7 +13,7 @@ export type StatusKind = 'stun' | 'root' | 'slow' | 'silence' | 'shield' | 'taun
 export type Effect = { status:StatusKind; seconds:number; amount?:number } | { cleanse:true };
 
 /** One thing a fighter can do: its verb's name is the key it is listed under. */
-export type Ability = {
+export interface Ability {
 	/** Paces it reaches. */
 	range:number;
 	damage?:number;
@@ -33,7 +33,7 @@ export type Ability = {
 	repeat?:true;
 	/** Its user is spent when it lands, as a burster blowing up. */
 	spends?:true;
-};
+}
 
 /** Every ability, once: its name is its verb, and means the same whoever has it. */
 export const ABILITIES:{ [name:string]:Ability } = {
@@ -65,7 +65,7 @@ export const ABILITIES:{ [name:string]:Ability } = {
 };
 
 /** A kind of fighter: how much it takes, how fast it walks (paces a second), and what it can do. */
-export type FighterKind = { hp:number; speed:number; abilities:readonly string[] };
+export interface FighterKind { hp:number; speed:number; abilities:readonly string[] }
 
 /** The fighters a scene can field, by kind. */
 export const FIGHTERS:{ [kind:string]:FighterKind } = {

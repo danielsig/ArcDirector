@@ -277,7 +277,7 @@ export interface RunnerCall<TEntity = unknown, TRunner extends ArcRunner<TEntity
 }
 
 /**
- * How long a step takes once in reach, before its effect (`Verbs.duration`): game seconds, or worked out per step, a
+ * How long a step takes once in reach, before its effect (`Verbs.withDuration`): game seconds, or worked out per step, a
  * number or a promise the game settles when it is done (an axe through a tree), which fails the step with a reason.
  */
 export type Duration<TEntity = unknown> = number | ((call:RunnerCall<TEntity>)=>number | Promise<Outcome | void>);
@@ -289,7 +289,7 @@ export type AliasPart = string | ((args:{ readonly [arg:string]:StepArg })=>stri
  * A verb that is a named arc (`keep_distance(keep=3)` runs `flee(…)`). As a law's whole arc it brings its own `watch`,
  * `who` and `rearm` when the law gives none.
  */
-export type VerbAlias = { arc:AliasPart; watch?:AliasPart; who?:AliasPart; rearm?:number };
+export interface VerbAlias { arc:AliasPart; watch?:AliasPart; who?:AliasPart; rearm?:number }
 
 /** A class of runner, as a value (`Character`, a game's own `Robot`): whom a verb's handler is written for. */
 export interface RunnerClass<TRunner> {
@@ -307,7 +307,7 @@ export type VerbHandler<TEntity = unknown, TRunner extends ArcRunner<TEntity> = 
 /** Runs before every host verb a character runs. A result refuses the step; `undefined` lets it run. */
 export type VerbGate<TEntity = unknown> = (call:RunnerCall<TEntity, Character<TEntity>>)=>ArcResult | undefined;
 
-export type DirectorLog = {
+export interface DirectorLog {
 	name:string;
 	message:string;
 	image?:string;
@@ -320,7 +320,7 @@ export type DirectorLog = {
 	isQuestion?:boolean;
 	/** The response format a prompt asked for, whole (`message` names it only): what a stored log needs to replay the request. */
 	schema?:{ [key:string]:unknown };
-};
+}
 
 /**
  * Calls each of `listeners` (what an `on*` added) with `args`. One that throws goes to `log` as `name`'s, and the rest
@@ -338,12 +338,12 @@ export function callEach<A extends unknown[]>(name:string, listeners:readonly ((
 }
 
 /** What a naming policy knows about the mind doing the naming: its owner's id, and its voice's body (none for a collective with no commander). */
-export type NameObserver<TEntity = unknown> = { readonly id:string; readonly body:TEntity | undefined };
+export interface NameObserver<TEntity = unknown> { readonly id:string; readonly body:TEntity | undefined }
 
 /** Base name `observer` gives `target`. Return `target.id` to name it as itself. */
 export type SeenName<TEntity = unknown> = (observer:NameObserver<TEntity>, target:NameTarget)=>string;
 
-export type InferClock = {
+export interface InferClock {
 	calls:number;
 	contextMs:number;
 	generateMs:number;
@@ -354,7 +354,7 @@ export type InferClock = {
 	lastWallMs?:number;
 	/** Generate milliseconds keyed by mind id. */
 	thoughtMs:{ [key:string]:number };
-};
+}
 
 export function emptyInferClock():InferClock {
 	return {

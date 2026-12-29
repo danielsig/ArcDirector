@@ -61,7 +61,7 @@ async function guarded(replies:string[], verdict:string | string[]) {
 
 describe('GuardFeature', () => {
 	it('turns down the part it rejects, by number, and the writer is told why on the conversation it had', async () => {
-		const { director, made, asked, thoughts } = await guarded(['mark("a") ; quest("bad") ; quest("good")'], '{"steps":[{"verb":"reject","part":1,"why":"it pays nothing"}]}');
+		const { director, made, asked, thoughts } = await guarded(['mark("a") ; quest("bad") ; quest("good")'], '{"steps":[{"verb":"reject_plan","part":1,"why":"it pays nothing"}]}');
 		const keeper = director.gamemaster('Keeper')!;
 		await keeper.mind.thinkNow();
 		assert.deepEqual(made, ['a', 'quest good']);
@@ -79,8 +79,8 @@ describe('GuardFeature', () => {
 	});
 
 	it('keeps a part turned down in mind only until a later reply passes', async () => {
-		const reject = '{"steps":[{"verb":"reject","part":1,"why":"it pays nothing"}]}';
-		const { director, thoughts } = await guarded(['quest("bad")', 'quest("good")', 'wait()'], [reject, '{"steps":[{"verb":"approve"}]}']);
+		const reject = '{"steps":[{"verb":"reject_plan","part":1,"why":"it pays nothing"}]}';
+		const { director, thoughts } = await guarded(['quest("bad")', 'quest("good")', 'wait()'], [reject, '{"steps":[{"verb":"approve_plan"}]}']);
 		const keeper = director.gamemaster('Keeper')!;
 		await keeper.mind.thinkNow();
 		for (let i = 0; i < 10 && thoughts.length < 2; i++) {
@@ -98,21 +98,21 @@ describe('GuardFeature', () => {
 	});
 
 	it('reads the parts as files not started, in Arc text, with its rules and what it looked up, and none of the writer\'s prompt', async () => {
-		const { director, asked } = await guarded(['quest("one") ; quest("two")'], '{"steps":[{"verb":"approve"}]}');
+		const { director, asked } = await guarded(['quest("one") ; quest("two")'], '{"steps":[{"verb":"approve_plan"}]}');
 		await director.gamemaster('Keeper')!.mind.thinkNow();
 		const prompt = textOf(asked[0]);
-		assert.match(prompt, /^You check a plan before it runs\. You only judge\.\nRules:\n- every quest pays its taker a reward\nreject\(part, why\)/);
+		assert.match(prompt, /^You check a plan before it runs\. You only judge\.\nRules:\n- every quest pays its taker a reward\nreject_plan\(part, why\)/);
 		assert.ok(prompt.includes('part1.arc (not started)\n\tquest(one)\n\npart2.arc (not started)\n\tquest(two)'), prompt);
 		assert.match(prompt, /Looked up for you:\n\tobserve: /);
 		assert.doesNotMatch(prompt, /Watches are Arc expressions|backstory|Keeper\b(?! was asked)/);
 		const schema = JSON.stringify(asked[0].responseFormat?.schema);
-		assert.match(schema, /"reject"/);
+		assert.match(schema, /"reject_plan"/);
 		assert.match(schema, /"observe"/);
-		assert.doesNotMatch(schema, /"quest"|"mark"|"fix"|"criteria"/);
+		assert.doesNotMatch(schema, /"quest"|"mark"|"fix_build"|"set_criteria"/);
 	});
 
 	it('lets every part run on approve', async () => {
-		const { director, made } = await guarded(['quest("one") ; quest("two")'], '{"steps":[{"verb":"approve"}]}');
+		const { director, made } = await guarded(['quest("one") ; quest("two")'], '{"steps":[{"verb":"approve_plan"}]}');
 		const keeper = director.gamemaster('Keeper')!;
 		await keeper.mind.thinkNow();
 		assert.deepEqual(made, ['quest one', 'quest two']);
@@ -120,7 +120,7 @@ describe('GuardFeature', () => {
 	});
 
 	it('carries the picture a tool shows, with its caption, in the turn that holds its answer, each text its own paragraph', async () => {
-		const { director, asked } = await guarded(['quest("one")'], '{"steps":[{"verb":"approve"}]}');
+		const { director, asked } = await guarded(['quest("one")'], '{"steps":[{"verb":"approve_plan"}]}');
 		director.addGuard({
 			id: 'Guard',
 			ownTools: { look: { description: 'a picture', parameters: { type: 'object' }, handler: () => new ShownAnswer('drawn', [{ type: 'text', text: 'Your view.' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AA' } }]) } },
@@ -136,8 +136,8 @@ describe('GuardFeature', () => {
 
 	it('gives no runner a verdict verb, and refuses a director verb named as one', async () => {
 		const { director } = await guarded([], '{}');
-		assert.ok(['approve', 'reject', 'fix', 'revert', 'criteria'].every((verb) => !director.verbs.has(verb)));
-		assert.throws(() => new ArcDirector<Body>().withVerbs((v) => v.add('reject', { channels: Channel.None })), /'reject' is a judge's verdict/);
+		assert.ok(['approve_plan', 'reject_plan', 'approve_build', 'fix_build', 'revert_build', 'set_criteria'].every((verb) => !director.verbs.has(verb)));
+		assert.throws(() => new ArcDirector<Body>().withVerbs((v) => v.add('reject_plan', { channels: Channel.None })), /'reject_plan' is a judge's verdict/);
 	});
 
 	it('names a guard added with no id after its kind, numbered from the second on, and reconfigures the one an id names', () => {
@@ -148,7 +148,7 @@ describe('GuardFeature', () => {
 		assert.deepEqual(guards.getJudge('Guard')?.on, []);
 	});
 	it('reads a guarded verb inside a block, and turns down the part that holds it', async () => {
-		const { director, made, asked } = await guarded(['box() {\n\tquest("bad")\n}\nmark("a")'], '{"steps":[{"verb":"reject","part":1,"why":"it pays nothing"}]}');
+		const { director, made, asked } = await guarded(['box() {\n\tquest("bad")\n}\nmark("a")'], '{"steps":[{"verb":"reject_plan","part":1,"why":"it pays nothing"}]}');
 		await director.gamemaster('Keeper')!.mind.thinkNow();
 		assert.equal(asked.length, 1);
 		assert.ok(textOf(asked[0]!).includes('part1.arc (not started)\n\tbox {\n\t\tquest(bad)\n\t}'), textOf(asked[0]!));
@@ -170,7 +170,7 @@ describe('GuardFeature', () => {
 	});
 
 	it('counts an approval beside a rejection of no part as no verdict', async () => {
-		const { director, made, asked } = await guarded(['quest("one")'], '{"steps":[{"verb":"approve"},{"verb":"reject","part":0,"why":""}]}');
+		const { director, made, asked } = await guarded(['quest("one")'], '{"steps":[{"verb":"approve_plan"},{"verb":"reject_plan","part":0,"why":""}]}');
 		const keeper = director.gamemaster('Keeper')!;
 		await keeper.mind.thinkNow();
 		assert.deepEqual([asked.length, made], [2, []], 'asked again fresh');
@@ -178,13 +178,13 @@ describe('GuardFeature', () => {
 	});
 
 	it('lets every part run where the case asked again approves', async () => {
-		const { director, made, asked } = await guarded(['quest("one")'], ['wait()', 'wait()', '{"steps":[{"verb":"approve"}]}']);
+		const { director, made, asked } = await guarded(['quest("one")'], ['wait()', 'wait()', '{"steps":[{"verb":"approve_plan"}]}']);
 		await director.gamemaster('Keeper')!.mind.thinkNow();
 		assert.deepEqual([asked.length, made], [3, ['quest one']]);
 	});
 
 	it('turns down every part it was asked, with its why, where it rejects a part there is none of', async () => {
-		const { director, made } = await guarded(['quest("one") ; quest("two")'], '{"steps":[{"verb":"reject","part":7,"why":"it pays too much"}]}');
+		const { director, made } = await guarded(['quest("one") ; quest("two")'], '{"steps":[{"verb":"reject_plan","part":7,"why":"it pays too much"}]}');
 		const keeper = director.gamemaster('Keeper')!;
 		await keeper.mind.thinkNow();
 		assert.deepEqual(made, []);
@@ -233,7 +233,7 @@ const BELL = 'add_control(Bell) {\n\tbutton(Ring) {\n\t\tsay("Dong")\n\t}\n}';
 
 describe('GuardFeature inventions', () => {
 	it('judges what a writer that is no gamemaster adds by the game\'s rules alone, its stock rule until the game gives its own, and adds none it rejects', async () => {
-		const { director, asked } = await inventors(BELL, '{"steps":[{"verb":"reject","part":1,"why":"Edison cannot ring"}]}');
+		const { director, asked } = await inventors(BELL, '{"steps":[{"verb":"reject_plan","part":1,"why":"Edison cannot ring"}]}');
 		const edison = director.character('Edison')!;
 		await edison.mind!.thinkNow();
 		const prompt = textOf(asked[0]!);
@@ -245,7 +245,7 @@ describe('GuardFeature inventions', () => {
 	});
 
 	it('asks no guard of what a gamemaster adds beyond its own Guard, and none of another writer once the game turns its guard off', async () => {
-		const { director, asked } = await inventors(BELL, '{"steps":[{"verb":"reject","part":1,"why":"no"}]}');
+		const { director, asked } = await inventors(BELL, '{"steps":[{"verb":"reject_plan","part":1,"why":"no"}]}');
 		await director.gamemaster('Keeper')!.mind.thinkNow();
 		assert.deepEqual([asked.length, director.getControls()!.getPanel('Bell')?.rows.length], [0, 1]);
 		director.addGuard({ id: INVENTION_GUARD, on: [] });
@@ -254,7 +254,7 @@ describe('GuardFeature inventions', () => {
 	});
 
 	it('has the game\'s own allows turn down what it will before the guard reads the rest', async () => {
-		const { director, asked } = await inventors(BELL, '{"steps":[{"verb":"approve"}]}');
+		const { director, asked } = await inventors(BELL, '{"steps":[{"verb":"approve_plan"}]}');
 		const allowed:string[] = [];
 		director.withInventions({ allows: async ({ writer, part }) => {
 			allowed.push(`${writer.id} ${part[0]!.verb}`);
@@ -269,7 +269,7 @@ describe('GuardFeature inventions', () => {
 	});
 
 	it('reads the game\'s rules in place of its stock one, and what the game says of the case: who added what it names, and its lore', async () => {
-		const { director, asked } = await inventors('remove_control(Forge)', '{"steps":[{"verb":"approve"}]}');
+		const { director, asked } = await inventors('remove_control(Forge)', '{"steps":[{"verb":"approve_plan"}]}');
 		director.getControls()!.addPanel({ on: 'Forge', writer: 'Keeper', rows: [{ kind: 'button', name: 'Curse', arc: [] }] });
 		director.character('Edison')!.kit = { verbs: ['remove_control', 'say'] };
 		const cases:string[] = [];
@@ -288,7 +288,7 @@ describe('GuardFeature inventions', () => {
 
 	it('tries an invention in the game\'s trial stages before its guard reads it, and lets the guard play it again with the tool', async () => {
 		const simulation:SimulationOptions<Body> = { world: BELFRY, on: { add_control: () => ({ template: 'belfry', runs: 1 }) } };
-		const { director, asked } = await inventors(BELL, ['{"steps":[{"verb":"simulate","part":1}]}', '{"steps":[{"verb":"approve"}]}'], simulation);
+		const { director, asked } = await inventors(BELL, ['{"steps":[{"verb":"simulate","part":1}]}', '{"steps":[{"verb":"approve_plan"}]}'], simulation);
 		director.addGuard({ id: INVENTION_GUARD, ownTools: { simulate: director.getSimulation()!.judgeTool() } });
 		await director.character('Edison')!.mind!.thinkNow();
 		assert.match(textOf(asked[0]!), /Tried first:\n\tadd_control tried in belfry \(a bell rung in an empty tower\), 1 runs: rang 1/);

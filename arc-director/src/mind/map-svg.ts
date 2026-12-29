@@ -26,7 +26,7 @@ const JOINT_SHIFT = 1;
 /** How far round, in radians, an outline goes on one circle to be drawn as that whole circle. */
 const WHOLE_TURN = 1.9 * Math.PI;
 /** The most a tile's smoothness can be, in the top byte of its color. */
-export const MOST_SMOOTH = 0x7f;
+const MOST_SMOOTH = 0x7f;
 /** The radius, in cells, a corner of the most smooth tiles is rounded by. */
 const LARGEST_ROUNDING = 4;
 /** An area of at most this many cells keeps its steps: smoothed, a small one would lose its shape. */
@@ -781,7 +781,7 @@ export function colorOf(tile:number):number {
 }
 
 /** A tile's smoothness, from 0 (as its cells draw it) to {@link MOST_SMOOTH}. */
-export function smoothnessOf(tile:number):number {
+function smoothnessOf(tile:number):number {
 	return (tile >>> 24) & MOST_SMOOTH;
 }
 

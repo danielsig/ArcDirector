@@ -3,13 +3,13 @@ import type { Vec } from '../world/world-types.js';
 import type { StockRTSVerb } from './rts-verbs.js';
 
 /** A game's own name for a stock RTS verb, and for its args: `gather(from)` as `harvest(source)`. */
-export type VerbName = { name:string; args?:{ readonly [name:string]:string }; help?:string };
+export interface VerbName { name:string; args?:{ readonly [name:string]:string }; help?:string }
 
 /**
  * One kind of thing in an RTS (a unit, building, tech or resource node), as plain data. The library reads it to check
  * prerequisites and costs, run queues, count supply and pick each unit's verbs; the game writes no code for any of that.
  */
-export type KindSpec = {
+export interface KindSpec {
 	cost?:CountMap;
 	/** Seconds to train, research, or build. */
 	seconds?:number;
@@ -35,10 +35,10 @@ export type KindSpec = {
 	tags?:readonly string[];
 	/** The game's own verbs units of this kind have (abilities), beside the stock ones. */
 	verbs?:readonly string[];
-};
+}
 
 /** How one tick of work went. `stop` ends the work with that reason ("GoldMine3 is empty", "out of Wood"). */
-export type WorkDone = { full?:boolean; done?:boolean; stop?:string };
+export interface WorkDone { full?:boolean; done?:boolean; stop?:string }
 
 /**
  * A setting each side runs by (rations, a tax rate), which its commander tunes as a dial: `tune(rations, to=half)`, its
@@ -59,7 +59,7 @@ export interface Policy {
  * library runs every stock RTS verb on top of them: who does the work, routes, queues, timers, supply, target picking,
  * and the reasons a failure gives. Sides are named by their collective's id.
  */
-export type RTSHost = {
+export interface RTSHost {
 	kinds:{ readonly [kind:string]:KindSpec };
 	/** What `id` is and whose: any unit, building, site, node or thing. `undefined` when it is gone. */
 	describe(id:string):{ kind:string; owner?:string } | undefined;
@@ -113,4 +113,4 @@ export type RTSHost = {
 	 * and units' kits carry the game's names.
 	 */
 	verbNames?:{ readonly [verb in StockRTSVerb]?:VerbName };
-};
+}

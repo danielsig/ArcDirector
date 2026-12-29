@@ -363,7 +363,7 @@ interface Standout {
 }
 
 /** The library's reasons one of a list is shown ahead of the rest ({@link Standout}). Data a port copies as it is. */
-export const STANDOUTS:readonly Standout[] = [
+const STANDOUTS:readonly Standout[] = [
 	// The lone lowest in health, as a share of its full health, where the game reports health.
 	{ find: (candidates) => compact([loneMin(candidates, (c) => c.hp && c.hp[0] / c.hp[1])]) },
 	// Whom the goal names.

@@ -23,7 +23,7 @@ responseFormat: {
 							],
 							"properties": {
 								"verb": {
-									"const": "approve"
+									"const": "approve_plan"
 								}
 							}
 						},
@@ -37,7 +37,7 @@ responseFormat: {
 							],
 							"properties": {
 								"verb": {
-									"const": "reject"
+									"const": "reject_plan"
 								},
 								"part": {
 									"type": "number"
@@ -80,7 +80,7 @@ thread: "Guard (guard of Gamemaster)"
 You check a plan before it runs. You only judge.
 Rules:
 - nothing is built on the Well
-reject(part, why) only a part that breaks a rule, or does harm that cannot be taken back; else approve(). Taking away or changing what was built is no such harm: it can be built again. A part may use what the steps before it make. Whether it works, does all that was asked, or makes true what it says it will, is not yours to judge: the game turns down what cannot work, and the work is checked once it has run.
+reject_plan(part, why) only a part that breaks a rule, or does harm that cannot be taken back; else approve_plan(). Taking away or changing what was built is no such harm: it can be built again. A part may use what the steps before it make. Whether it works, does all that was asked, or makes true what it says it will, is not yours to judge: the game turns down what cannot work, and the work is checked once it has run.
 observe(expr): Evaluate a watch expression against the current world. Standing conditions belong in watches; a one-off question about now uses observe. Name things and places; give numbers only where an arg asks for them.
 
 ## user

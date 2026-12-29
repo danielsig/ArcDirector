@@ -1698,7 +1698,7 @@ describe('holders', () => {
 
 	it('walks to what it enters, takes the time the verb takes there, and is in it', async () => {
 		const grid = new Grid().place('Ann', [0, 0]).place('Cart', [2, 0]);
-		const { director } = await run(grid, 'enter(Cart)', { kit: HOLDING, seconds: 2, before: (d) => d.verbs.duration('enter', 3) });
+		const { director } = await run(grid, 'enter(Cart)', { kit: HOLDING, seconds: 2, before: (d) => d.verbs.withDuration('enter', 3) });
 		assert.ok(distance(grid.point.get('Ann')!, [2, 0]) <= 1.3);
 		assert.equal(grid.held.get('Ann'), undefined, 'not in yet: it takes 3 seconds');
 		for (let t = 0; t < 20; t++) {
@@ -1711,7 +1711,7 @@ describe('holders', () => {
 
 	it('is not in it when stopped while getting in', async () => {
 		const grid = new Grid().place('Ann', [0, 0]).place('Cart', [2, 0]);
-		const { director } = await run(grid, 'enter(Cart)', { kit: HOLDING, seconds: 2, before: (d) => d.verbs.duration('enter', 3) });
+		const { director } = await run(grid, 'enter(Cart)', { kit: HOLDING, seconds: 2, before: (d) => d.verbs.withDuration('enter', 3) });
 		director.abortArc('Ann');
 		for (let t = 0; t < 20; t++) {
 			director.tick(0.1);

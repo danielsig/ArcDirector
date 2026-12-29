@@ -29,14 +29,14 @@ async function meadow(reviews:string[], options:ReviewerOptions<string> = {}) {
 			const prompt = req.messages.map((m) => chatContentText(m.content)).join('\n');
 			if (prompt.includes('What are the criteria?')) {
 				const criteria = prompt.includes('And a lamp') ? 'a Bench and a lamp stand by the Well' : 'a Bench stands by the Well';
-				return { content: `{"steps":[{"verb":"criteria","text":"${criteria}"}]}`, toolCalls: [] };
+				return { content: `{"steps":[{"verb":"set_criteria","text":"${criteria}"}]}`, toolCalls: [] };
 			}
 			if (prompt.includes('Are the criteria met now?')) {
-				return { content: '{"steps":[{"verb":"approve"}]}', toolCalls: [] };
+				return { content: '{"steps":[{"verb":"approve_build"}]}', toolCalls: [] };
 			}
 			if (prompt.includes('Report only what you saw or looked up.')) {
 				reviewed.push(req);
-				return { content: reviews.shift() ?? '{"steps":[{"verb":"approve"}]}', toolCalls: [] };
+				return { content: reviews.shift() ?? '{"steps":[{"verb":"approve_build"}]}', toolCalls: [] };
 			}
 			thoughts.push(req);
 			const isAskedAgain = prompt.includes('And a lamp') && !askedAgain;
@@ -74,12 +74,12 @@ async function meadow(reviews:string[], options:ReviewerOptions<string> = {}) {
 
 describe('ReviewerFeature', () => {
 	it('reviews once a Verifier\'s criteria are met, and wakes the runner with each fix on the conversation it had', async () => {
-		const { gamemaster, reviewed, thoughts, told, settle } = await meadow(['{"steps":[{"verb":"fix","what":"a Lamp by the Bench","where":"Well"}]}']);
+		const { gamemaster, reviewed, thoughts, told, settle } = await meadow(['{"steps":[{"verb":"fix_build","what":"a Lamp by the Bench","where":"Well"}]}']);
 		await gamemaster.mind.thinkNow();
 		await settle(() => thoughts.length > 2 && reviewed.length > 1);
 		assert.equal(reviewed.length, 2, 'looked at again once it rests');
 		const prompt = reviewed[0].messages.map((m) => chatContentText(m.content)).join('\n');
-		assert.match(prompt, /^You review the whole of the work done in the world, whatever task it was done for, harsh but fair: what a player would see as broken needs a fix, rule or none\. You only judge\.\nRules:\n- every Bench has a Lamp beside it\nfix\(what, where\)/);
+		assert.match(prompt, /^You review the whole of the work done in the world, whatever task it was done for, harsh but fair: what a player would see as broken needs a fix, rule or none\. You only judge\.\nRules:\n- every Bench has a Lamp beside it\nfix_build\(what, where\)/);
 		assert.match(prompt, /Criteria met: a Bench stands by the Well\nReport only what you saw or looked up\.$/);
 		assert.deepEqual(told, ['major IMPORTANT! To fix: a Lamp by the Bench (Well)']);
 		const woken = thoughts.find((req) => chatContentText(req.messages.at(-1)!.content).includes('To fix: a Lamp by the Bench'));
@@ -87,7 +87,7 @@ describe('ReviewerFeature', () => {
 	});
 
 	it('reviews again a runner that leaves a fix undone, its fixes in the case, waking it its rounds at most', async () => {
-		const fix = '{"steps":[{"verb":"fix","what":"no Lamp by the Bench: put one there","where":"Well"}]}';
+		const fix = '{"steps":[{"verb":"fix_build","what":"no Lamp by the Bench: put one there","where":"Well"}]}';
 		const { gamemaster, reviewed, told, thoughts, settle } = await meadow([fix, fix, fix], { rounds: 1 });
 		await gamemaster.mind.thinkNow();
 		await settle(() => reviewed.length > 2);
@@ -97,7 +97,7 @@ describe('ReviewerFeature', () => {
 	});
 
 	it('starts its rounds over once the runner is asked something new', async () => {
-		const fix = '{"steps":[{"verb":"fix","what":"no Lamp by the Bench: put one there","where":"Well"}]}';
+		const fix = '{"steps":[{"verb":"fix_build","what":"no Lamp by the Bench: put one there","where":"Well"}]}';
 		const { gamemaster, reviewed, told, thoughts, settle } = await meadow([fix, fix, fix], { rounds: 1 });
 		await gamemaster.mind.thinkNow();
 		await settle(() => reviewed.length > 1);

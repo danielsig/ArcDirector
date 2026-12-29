@@ -6,14 +6,14 @@ import { maxBy } from '../utils/collections.js';
  * the RAM for an integrated GPU (what Windows lends one), most of it for a Mac's unified memory. Unknown (Safari's
  * bare "Apple GPU", Firefox's blurred names) is undefined.
  */
-export type GPUMemory = {
+export interface GPUMemory {
 	/** Gigabytes a model and the game's rendering share. */
 	gb:number;
 	/** The GPU, as the browser names it. */
 	gpu:string;
 	/** It shares the system RAM: an integrated GPU, or a Mac's unified memory. */
 	shared:boolean;
-};
+}
 
 /**
  * Discrete cards, most specific first: a name to match, its memory in GB, and the laptop part's where it differs.

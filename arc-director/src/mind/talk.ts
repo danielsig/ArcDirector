@@ -19,7 +19,7 @@ export type SayTone = (typeof SayTone)[keyof typeof SayTone] | (string & {});
  * the `sound` the voice makes besides, heard past the words (a scream carries farther than what it says), and whether it
  * `wakes` everyone who hears it at once, whomever it is said to.
  */
-export type SayToneDef = { says:string; words:number; sound?:Sound; wakes?:boolean };
+export interface SayToneDef { says:string; words:number; sound?:Sound; wakes?:boolean }
 
 export const SAY_TONES:{ readonly [tone in (typeof SayTone)[keyof typeof SayTone]]:SayToneDef } = {
 	whisper: { says: 'whispers', words: 0.02 },
@@ -48,7 +48,7 @@ export const TalkInstructions = {
 export type TalkInstructions = (typeof TalkInstructions)[keyof typeof TalkInstructions] | (string & {});
 
 /** How one character talks: its {@link TalkInstructions} (the director's without; `''` for none), and topics it never mentions. */
-export type TalkStyle = { instructions?:TalkInstructions; avoid?:readonly string[] };
+export interface TalkStyle { instructions?:TalkInstructions; avoid?:readonly string[] }
 
 /** The talk line `style` makes, the director's `instructions` where it has none of its own: nothing without an instruction. */
 export function talkLine(style:TalkStyle | undefined, instructions:TalkInstructions | undefined):string | undefined {
@@ -64,7 +64,7 @@ export function talkLine(style:TalkStyle | undefined, instructions:TalkInstructi
  * Host-owned range, hearing, and pose. The library asks by name; the game measures distance and movement however it
  * wants, and how clearly a line is heard is hearing's unless it says otherwise (`heardAs`).
  */
-export type TalkSense = {
+export interface TalkSense {
 	inRange:(speakerID:string, listenerID:string)=>boolean;
 	/** Named beings this speaker might address. Host lists ids, never coordinates. */
 	others:(speakerID:string)=>string[];
@@ -90,7 +90,7 @@ export type TalkSense = {
 	face?:(who:string, toward:string)=>void;
 	/** Close distance / move into view of `toward`. Fire-and-forget. Omitted: nobody moves. */
 	approach?:(who:string, toward:string)=>void;
-};
+}
 
 /**
  * Whether a line flagged as a repeat may be said: `true` lets it through, `false` refuses it. A function decides each
@@ -110,7 +110,7 @@ export enum EchoHandling {
 /** How each echo is handled: one {@link EchoHandling} for all, or a function that picks one, given the speaker's id and the line. */
 export type Echoes = EchoHandling | ((speakerID:string, text:string)=>EchoHandling);
 
-export type TalkConfig = {
+export interface TalkConfig {
 	/** Seconds a muffled line stays catchable: come close enough in that time and it arrives in full. 0 = never. Default 8. */
 	rehear:number;
 	/**
@@ -132,7 +132,7 @@ export type TalkConfig = {
 	faceToFaceRange:number;
 	/** How every character without a {@link TalkStyle} of its own talks unasked ({@link TalkInstructions}). Default none: the prompt says nothing of it. */
 	instructions?:TalkInstructions;
-};
+}
 
 export const DEFAULT_TALK_CONFIG:TalkConfig = {
 	rehear: 8,
@@ -147,7 +147,7 @@ export const DEFAULT_TALK_CONFIG:TalkConfig = {
 /** One addressee, or several when speaking to a group. */
 export type SayTo = string | string[];
 
-export type SpeechUtterance = {
+export interface SpeechUtterance {
 	speakerID:string;
 	/** The line as a screen shows it, in its speaker's names: `Old Bram` for a character, `silver trout` for a thing. */
 	text:string;
@@ -169,14 +169,14 @@ export type SpeechUtterance = {
 	isSpoken?:boolean;
 	/** In `onHeard`, the relay this listener heard it over (`addRelays`), by id: a radio's crackle. None where it was said. */
 	via?:string;
-};
+}
 
 /**
  * A `say` result. `heard`: who heard it clearly; `to`: whom it was said to, as written or as talk addressed it;
  * `lasts`: the seconds its line takes to say (`TalkOptions.lasts`), a promise of them while its voice is made, and the
  * seconds once its step has waited them.
  */
-export type SayResult = ArcResult & { heard?:string[]; to?:string[]; lasts?:number | Promise<number> };
+export interface SayResult extends ArcResult { heard?:string[]; to?:string[]; lasts?:number | Promise<number> }
 
 /** Syllables said a second, at an unhurried speaking pace. */
 const SYLLABLES_PER_SECOND = 4;
@@ -192,7 +192,7 @@ export function secondsToSay(text:string):number {
 	return syllables / SYLLABLES_PER_SECOND;
 }
 
-export type Muffled = { speakerID:string; spoken:string; said:TextWithIDs; targets:string[]; until:number; as?:SayTone; feeling?:Feeling };
+export interface Muffled { speakerID:string; spoken:string; said:TextWithIDs; targets:string[]; until:number; as?:SayTone; feeling?:Feeling }
 
 /**
  * A line a relay took in, as talk tells it where the relays on its feed give it out: what was `spoken`, kept by id from

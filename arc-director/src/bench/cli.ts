@@ -106,7 +106,7 @@ await Promise.all(range(parallel).map(async () => {
 	for (let c = queue.shift(); c; c = queue.shift()) {
 		const link = new CaseLink(server);
 		const t0 = performance.now();
-		const won = await playArcCase(c, reasoning(link), undefined, new CaseDraw(c.me.id, Number(args.seed), Number(args.run)), thinkCap).then((outcome) => outcome === 'success').catch((err:unknown) => err instanceof Error ? err.message : String(err));
+		const won = await playArcCase(c, { models: reasoning(link), draw: new CaseDraw(c.me.id, Number(args.seed), Number(args.run)), thinkCap }).then((outcome) => outcome === 'success').catch((err:unknown) => err instanceof Error ? err.message : String(err));
 		right += won === true ? 1 : 0;
 		const seconds = Math.round((performance.now() - t0) / 1000);
 		console.log(`${won === true ? '✓' : '✗'} ${c.skill} L${c.level} ${c.me.id} ${seconds}s${typeof won === 'string' ? `  ${won}` : ''}`);

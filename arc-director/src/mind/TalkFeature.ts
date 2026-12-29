@@ -99,7 +99,7 @@ function shown(mind:Pick<Mind<unknown>, 'nameOf'>, text:NamingText):string {
 }
 
 /** A label of the speaker's, as `TalkOptions.labelAloud` is asked to say it: whose it is, and whether it is said to them. */
-export type SpokenLabel = { kind:'stranger' | 'voice' | 'figure'; addressed:boolean; speakerID:string; id:string };
+export interface SpokenLabel { kind:'stranger' | 'voice' | 'figure'; addressed:boolean; speakerID:string; id:string }
 
 /** {@link TalkOptions.labelAloud}'s default. */
 function labelAloud({ kind, addressed }:SpokenLabel):string {
@@ -107,7 +107,7 @@ function labelAloud({ kind, addressed }:SpokenLabel):string {
 }
 
 /** What `withTalk` takes: who is in range and how speakers and listeners act (its sense), and who hears every line. */
-export type TalkOptions = TalkSense & Partial<TalkConfig> & {
+export interface TalkOptions extends TalkSense, Partial<TalkConfig> {
 	/** Every line said, as it is said: a bubble, a voice. Adds a listener. */
 	onSpoke?:(utterance:SpeechUtterance)=>void;
 	/**
@@ -133,10 +133,10 @@ export type TalkOptions = TalkSense & Partial<TalkConfig> & {
 	 * syllables; `() => 0` ends the step as the line is said.
 	 */
 	lasts?:(utterance:SpeechUtterance)=>number | Promise<number>;
-};
+}
 
 /** What talk's constructor hands the library besides a feature's own. */
-export type TalkFields<TEntity> = FeatureFields<TEntity> & {
+export interface TalkFields<TEntity> extends FeatureFields<TEntity> {
 	/** Listen through solo character `runner` while it is on no director (`soloCharacter`). */
 	listen(runner:ArcRunner<TEntity>):void;
 	/**
@@ -145,7 +145,7 @@ export type TalkFields<TEntity> = FeatureFields<TEntity> & {
 	 * meant for no one it listens through wait, at most `limit` a thought. Gives who made out its words.
 	 */
 	tellOver(line:RelayedLine, hearers:readonly RelayHearer[], limit:number, utterance?:SpeechUtterance):string[];
-};
+}
 
 /**
  * NPC-to-NPC talk (`withTalk({ inRange, others, onSpoke })`): `say` reaches whoever the host says is in range, as a

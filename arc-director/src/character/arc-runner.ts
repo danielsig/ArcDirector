@@ -95,7 +95,7 @@ function withGrants(kit:Kit, grants:readonly Partial<Kit>[]):Kit {
 }
 
 /** What a runner needs from its host to run arcs. */
-export type RunnerDeps<TEntity = unknown> = {
+export interface RunnerDeps<TEntity = unknown> {
 	verbs:VerbRegistry;
 	/** The body it acts through now, or undefined when it has none. */
 	body:()=>TEntity | undefined;
@@ -137,18 +137,18 @@ export type RunnerDeps<TEntity = unknown> = {
 	featuresLetCommand?:(character:Character<TEntity>)=>boolean;
 	/** Logs what broke in a step of its that nothing awaits (one run beside its program), for whoever wrote the code. */
 	logError?:(message:string)=>void;
-};
+}
 
-export type RunnerOptions<TEntity = unknown> = RunnerDeps<TEntity> & {
+export interface RunnerOptions<TEntity = unknown> extends RunnerDeps<TEntity> {
 	id:string;
 	persona?:Persona;
 	laws?:LawSpec[];
 	maxLaws?:number;
 	defaultLawWho?:string;
-};
+}
 
 /** What a runner's constructor hands the director (`internalsOf`): what only its ticks call. */
-export type RunnerFields<TEntity> = {
+export interface RunnerFields<TEntity> {
 	/** Game time now, and when its watches were last asked: what its waits and laws go by. */
 	stamp(now:number, watchedAt?:number):void;
 	/** The game time its watches were last asked at. */
@@ -165,7 +165,7 @@ export type RunnerFields<TEntity> = {
 	runRoutine(arc:Arc):Promise<ArcResult>;
 	/** Its routine starts over next time, from its start. */
 	forgetRoutinePlace():void;
-};
+}
 
 /** A program as a runner holds it: its session, what runs it, its steps, the law it is, and when it began. */
 interface HeldProgram {
@@ -177,7 +177,7 @@ interface HeldProgram {
 }
 
 /** A runner's part of a save: its persona, its laws and how its last arc went. */
-export type ArcRunnerJSON = {
+export interface ArcRunnerJSON {
 	persona:PersonaJSON;
 	lastResult?:ArcResultJSON;
 	liveArc:boolean;
@@ -193,11 +193,11 @@ export type ArcRunnerJSON = {
 	program?:SavedProgram;
 	/** Where its routine was when saved or last cut off: it goes on from there once it is idle. */
 	routinePlace?:ArcMachineJSON;
-};
+}
 
 
 /** A program saved as it ran: its arc, and its machine's state. */
-export type SavedProgram = Program & { machine:ArcMachineJSON };
+export interface SavedProgram extends Program { machine:ArcMachineJSON }
 
 /** What holds a program's step while a reaction runs over it: a law by its name, or a `when` by its watch. */
 export type Holder = { law:string } | { when:string };
@@ -206,13 +206,13 @@ export type Holder = { law:string } | { when:string };
  * A step a runner is on now and for how many seconds: its program's, held while a reaction runs over it (`heldBy`),
  * or a `when`'s, inside that program. A list, so a runner doing several things at once can show each.
  */
-export type ProgramMark = { step:Step; seconds:number; heldBy?:Holder; channel?:string };
+export interface ProgramMark { step:Step; seconds:number; heldBy?:Holder; channel?:string }
 
 /**
  * The program a runner runs now, or ran last: how long it has run, the steps it is on, a law running over it, or how
  * it ended. Prompts show it, so a mind can see a program still works and leave it be.
  */
-export type ProgramState = {
+export interface ProgramState {
 	arc:Arc;
 	running:boolean;
 	seconds:number;
@@ -220,7 +220,7 @@ export type ProgramState = {
 	/** A law running now, over the program or with none, and the step it is on. */
 	law?:{ name:string; step?:Step };
 	result?:ArcResult;
-};
+}
 
 /**
  * Anything that runs arcs: a {@link Character}, or a `Collective` with no commander. It holds the kit, the laws and
@@ -497,13 +497,13 @@ export abstract class ArcRunner<TEntity = unknown> {
 	}
 
 	/**
-	 * Give each of `characters` that takes its orders `arc` as its program, replacing what it ran, or, to `append`,
+	 * Give each of `characters` that takes its orders `arc` as its program, replacing what it ran, or, by `meet`,
 	 * after it (`Character.obey`), reading what this runner keeps. A collective groups them under `group`; the group's
 	 * name, if they are one.
 	 */
-	public command(characters:readonly Character<TEntity>[], arc:Arc, group?:string, append = false):string | undefined {
+	public command(characters:readonly Character<TEntity>[], arc:Arc, group?:string, meet:Meet = Meet.Merge):string | undefined {
 		for (const character of characters.filter((c) => this.canCommand(c))) {
-			character.obey(arc, append, this);
+			character.obey(arc, meet, this);
 		}
 		return undefined;
 	}

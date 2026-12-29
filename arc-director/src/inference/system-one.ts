@@ -28,7 +28,7 @@ export interface SystemOne {
 	pick(state:string, goal:string, criteria:{ [key:string]:string }, chat?:PickChat):Promise<string>;
 }
 
-export type JevOpts = {
+export interface JevOpts {
 	/**
 	 * The full endpoint. Default `/systemone`: a page posts to its own proxy, which adds the key. One ending in
 	 * `/decisions` is asked in OpenAI's Decisions format instead (LM Studio serves both).
@@ -39,7 +39,7 @@ export type JevOpts = {
 	fetch?:typeof fetch;
 	/** Sent with every pick: `Authorization` where no proxy adds it. */
 	headers?:{ [header:string]:string };
-};
+}
 
 /**
  * A decision model behind the System One API (`POST /v1/systemone`: TypeSafe's Jev, or a decision model LM Studio
@@ -87,12 +87,12 @@ export class JevSystemOne implements SystemOne {
 }
 
 /** What {@link ModelSystemOne} asks: a model on a server, and that server's System One endpoint when it is a decision model. */
-export type DecidingModel = {
+export interface DecidingModel {
 	provider:InferenceProvider;
 	id:string;
 	/** A decision model's endpoint (`…/v1/systemone`); absent for a chat model. */
 	systemOneURL?:string;
-};
+}
 
 /**
  * A model on a server as a System One: a decision model through its System One endpoint (its server's, or the one
@@ -175,7 +175,7 @@ export class ChatSystemOne implements SystemOne {
 }
 
 /** What `addJev` takes: its name (default `jev`), where Jev answers ({@link JevOpts}), and the most options it is shown at once. */
-export type JevConfig = Partial<JevOpts> & Pick<ModelSpec, 'maxOptionsPerPick'> & { name?:string };
+export interface JevConfig extends Partial<JevOpts>, Pick<ModelSpec, 'maxOptionsPerPick'> { name?:string }
 
 /** TypeSafe's Jev as a provider (`addJev`): a System One and nothing else, under its one role, its name. */
 export class Jev extends ModelProvider {

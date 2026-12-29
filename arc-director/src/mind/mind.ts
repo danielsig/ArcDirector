@@ -53,7 +53,7 @@ import { compact, mapValues, minBy, partition, uniq } from '../utils/collections
  * How a mind thinks, and what its prompt tells it. One layer of them: a mind reads each setting from its own (its
  * spec's `mind`, saved with it), else its director's (`withMind`), else the library's ({@link MIND_DEFAULTS}).
  */
-export type MindSettings = {
+export interface MindSettings {
 	/**
 	 * How readily it rethinks what it is doing, 0–1: higher, more often. The queue's rethink timer wakes it only while the
 	 * impact of what remains of its voice's program (`ArcRunner.impact`) is below this, least impact first. Default 0.25:
@@ -220,7 +220,7 @@ export type MindSettings = {
 	 * model may put it on urgent orders, which then wait.
 	 */
 	offerAppendedCommands?:boolean;
-};
+}
 
 /** What each sense shows, its reading's news aside. */
 function shownSenses(sensed:{ readonly [name:string]:JsonValue | SenseReading }):{ [name:string]:JsonValue } {
@@ -310,7 +310,7 @@ export const MIND_DEFAULTS = {
 export type Setting<K extends keyof MindSettings> = K extends keyof typeof MIND_DEFAULTS ? NonNullable<MindSettings[K]> : MindSettings[K];
 
 /** The model a mind thinks with, as its director has it now. */
-export type MindModel = {
+export interface MindModel {
 	/** A lease on one of its slots for a whole thought: every request of it goes through the lease's chat. */
 	run:ModelRun;
 	/** What a thought awaits inside its lease that waits on the world, not the model: see `ModelLeases.idleWhile`. */
@@ -329,7 +329,7 @@ export type MindModel = {
 	jsonOnly:boolean;
 	/** Whether its server holds its replies to a grammar as it reasons now ({@link InferenceProvider.takesGrammar}). */
 	takesGrammar:boolean;
-};
+}
 
 /**
  * The format a mind set to write `format` writes in on `model`: Arc text held to a grammar where its server takes one,
@@ -356,7 +356,7 @@ interface Thread {
 }
 
 /** A mind's thinking state. Its owner's persona is saved with the owner. */
-export type MindJSON = {
+export interface MindJSON {
 	settings:MindSettings;
 	events?:HeldEventJSON[];
 	/** The events it read that still go on (`MindEvent.lasts`). */
@@ -377,10 +377,10 @@ export type MindJSON = {
 	thread?:{ messages:ChatMessage[]; user:string };
 	/** Whether its next thought goes on with `thread`. */
 	followUp?:boolean;
-};
+}
 
 /** What a mind thinks for: a character, or a collective. Its `voice` enacts the arcs the mind writes. */
-export type MindOwner<TEntity = unknown> = ArcRunner<TEntity> & {
+export interface MindOwner<TEntity = unknown> extends ArcRunner<TEntity> {
 	/** The owner's own block of the prompt, in place of the laws. A collective lists its roster here. */
 	promptSection?(mind:Mind<TEntity>):string;
 	/** The verbs its prompt lists, when fewer than it may parse: a collective's nested ones its characters can run. */
@@ -391,13 +391,13 @@ export type MindOwner<TEntity = unknown> = ArcRunner<TEntity> & {
 	readonly mayRepeat?:boolean;
 	/** A collective's characters. */
 	readonly characters?:readonly Character<TEntity>[];
-};
+}
 
 /** A {@link ThoughtEvent} before it is told whose thought it is. */
 type ThoughtEventFor = ThoughtEvent extends infer E ? E extends ThoughtEvent ? Omit<E, 'who'> : never : never;
 
 /** What the director gives a mind when it is attached: services, read live. Its settings are a layer of their own. */
-export type MindDeps<TEntity = unknown> = {
+export interface MindDeps<TEntity = unknown> {
 	/** The model it thinks with now: asked on every thought, so a model added, removed or reassigned is seen at once. */
 	thinksWith:()=>MindModel;
 	/** The director's layer of its settings (`withMind`), read live: a later change reaches it on its next thought. */
@@ -456,7 +456,7 @@ export type MindDeps<TEntity = unknown> = {
 	followUps?:FollowUpOptions<TEntity>;
 	/** Whether the lookups of a thought are kept as a line of the facts they found (`withLookupFacts`). Default: every thought that looked something up. */
 	areLookupsKept?:(round:LookupRound<TEntity>)=>boolean;
-};
+}
 
 function asStringArray(v:unknown):string[] {
 	if (!Array.isArray(v)) {
@@ -560,7 +560,7 @@ function withText(content:ChatMessage['content'], text:string):ChatMessage['cont
 }
 
 /** What a mind's constructor hands the director that attaches it: the director's only way into its private fields. */
-export type MindFields<TEntity> = {
+export interface MindFields<TEntity> {
 	/** Wire it to the owner it thinks for. */
 	attach(owner:MindOwner<TEntity>, deps:MindDeps<TEntity>):void;
 	/** Let go of it: it thinks for no one, and may think for someone else later. */
@@ -594,7 +594,7 @@ export type MindFields<TEntity> = {
 	 * lines and conversation. `from` keeps what others of its still know.
 	 */
 	adopt(from:Mind<TEntity>, id:string):void;
-};
+}
 
 /**
  * Writes arcs: it thinks with the model about its owner's persona and what the owner's voice senses, and hands
@@ -2677,12 +2677,12 @@ function markStep(arc:Arc, step:Step):Arc | undefined {
 	return found ? marked : undefined;
 }
 
-/** `event` as a save keeps it: an event that goes on till it is ended as `lasts: null`, which JSON can hold. */
+/** `event` as a save keeps it: an event that goes on till it is ended as `lasts: 'untilEnded'`, since JSON holds no `Infinity`. */
 function eventToJSON(event:HeldEvent):HeldEventJSON {
-	return { ...event, tags: event.tags ? [...event.tags] : undefined, lasts: event.lasts === Infinity ? null : event.lasts } as HeldEventJSON;
+	return { ...event, tags: event.tags ? [...event.tags] : undefined, lasts: event.lasts === Infinity ? 'untilEnded' : event.lasts } as HeldEventJSON;
 }
 
 /** A saved event, read back as {@link eventToJSON} kept it. */
 function eventFromJSON({ text, turn, lasts, ...e }:HeldEventJSON):HeldEvent {
-	return { ...e, text: readTextWithIDs(text), ...turn ? { turn: { ...turn, text: readTextWithIDs(turn.text) } } : {}, ...lasts === undefined ? {} : { lasts: lasts ?? Infinity } };
+	return { ...e, text: readTextWithIDs(text), ...turn ? { turn: { ...turn, text: readTextWithIDs(turn.text) } } : {}, ...lasts === undefined ? {} : { lasts: lasts === 'untilEnded' ? Infinity : lasts } };
 }

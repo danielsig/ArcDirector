@@ -6,27 +6,27 @@ import type { TokenRatio } from './TokenRatio.js';
 
 export type ChatRole = 'system' | 'user' | 'assistant' | 'tool';
 
-export type ChatTextPart = {
+export interface ChatTextPart {
 	type:'text';
 	text:string;
-};
+}
 
-export type ChatImagePart = {
+export interface ChatImagePart {
 	type:'image_url';
 	image_url:{ url:string };
-};
+}
 
 export type ChatContentPart = ChatTextPart | ChatImagePart;
 
 export type ChatContent = string | ChatContentPart[];
 
-export type ChatMessage = {
+export interface ChatMessage {
 	role:ChatRole;
 	content?:ChatContent;
 	name?:string;
 	toolCallID?:string;
 	toolCalls?:ToolCall[];
-};
+}
 
 export function chatContentText(content:ChatContent | undefined):string {
 	if (typeof content === 'string') {
@@ -41,34 +41,34 @@ export function chatContentText(content:ChatContent | undefined):string {
 		.join('');
 }
 
-export type ToolCall = {
+export interface ToolCall {
 	id:string;
 	name:string;
 	arguments:string;
-};
+}
 
-export type ToolDef = {
+export interface ToolDef {
 	name:string;
 	description:string;
 	parameters:JsonSchema;
-};
+}
 
-export type JsonSchemaResponseFormat = {
+export interface JsonSchemaResponseFormat {
 	name:string;
 	schema:JsonSchema;
 	strict?:boolean;
-};
+}
 
 /** `required`: the reply must be a tool call. */
 export type ToolChoice = 'auto' | 'none' | 'required';
 
 /** How a model picks each token. Unset fields are left to the server. */
-export type Sampling = {
+export interface Sampling {
 	temperature?:number;
 	topP?:number;
 	/** Not every server takes it; it is only sent when set. */
 	topK?:number;
-};
+}
 
 /**
  * What a model samples with unless its spec says otherwise: settings every OpenAI-style server takes, and that keep
@@ -144,9 +144,9 @@ export interface ChatRequest {
 }
 
 /** A piece of a reply still being written: its answer, or its reasoning. */
-export type ChatDelta = { content?:string; reasoning?:string };
+export interface ChatDelta { content?:string; reasoning?:string }
 
-export type ChatResponse = {
+export interface ChatResponse {
 	content?:string;
 	toolCalls:ToolCall[];
 	/** Prompt tokens served from a server-side cache, when the server reports them. */
@@ -169,7 +169,7 @@ export type ChatResponse = {
 	logprobs?:{ [key:string]:number };
 	/** Why the server turned down the request's grammar, in its words: this reply is free, and the model is sent none from then on. */
 	grammarRefused?:string;
-};
+}
 
 /** How a server has a model loaded: the requests it answers at once, and the tokens one of them may fill with all busy. */
 export interface LoadedAs {
@@ -247,7 +247,7 @@ export class RefusedRequestError extends Error {
 	}
 }
 
-export type InferenceProvider = {
+export interface InferenceProvider {
 	chat(req:ChatRequest):Promise<ChatResponse>;
 	embed?(texts:string[], model?:string):Promise<number[][]>;
 	/** What was said in `req.audio`, by a model that hears. */
@@ -269,4 +269,4 @@ export type InferenceProvider = {
 	forgetModel?(model:string):void;
 	/** Whether `model`'s answers are held to a grammar here ({@link ChatRequest.grammar}), reasoning as it is set to. Asked each thought. */
 	takesGrammar?(model:string):boolean;
-};
+}

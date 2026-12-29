@@ -16,7 +16,7 @@ function readLoadedInstances(models:unknown[]):LoadedInstance[] {
 }
 
 /** What the loader asks of its provider. */
-export type LoaderDeps = {
+export interface LoaderDeps {
 	/** The server's URL for `path`, from its root. */
 	url(path:string):string;
 	fetch:typeof fetch;
@@ -30,7 +30,7 @@ export type LoaderDeps = {
 	configured():string[];
 	/** The catalog `api/v1/models` gave, each time it is read. */
 	catalog(models:unknown[]):void;
-};
+}
 
 /**
  * LM Studio's own model management (`api/v1/models`, `…/load`, `…/unload`), when the server has it: which instances

@@ -26,7 +26,7 @@ export function personOf(id:string):string {
 }
 
 /** A piece of text as a host reads it: plain, or naming `id`, with `voice` where the one named was heard, not seen. */
-export type TextSegment = { text:string; id?:string; voice?:true };
+export interface TextSegment { text:string; id?:string; voice?:true }
 
 /** The piece `text` naming `id`: a voice's, by its person ({@link TextSegment}). */
 export function idSegment(text:string, id:string):TextSegment {

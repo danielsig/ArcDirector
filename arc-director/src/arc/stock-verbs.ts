@@ -24,7 +24,7 @@ export type VerbArgKind = 'id' | 'id?' | 'string' | 'string?' | 'text' | 'text?'
  * of the reply; the verb does without it and says so (`pick_up`'s `from`). `holdsIDs`: a `string[]` whose words may be
  * names, read and shown as an `id`'s are.
  */
-export type ArgSpec = {
+export interface ArgSpec extends ArgConstraint {
 	kind:VerbArgKind;
 	ignoreUnknown?:boolean;
 	holdsIDs?:boolean;
@@ -32,7 +32,7 @@ export type ArgSpec = {
 	parts?:{ readonly [verb:string]:VerbDef };
 	/** `arc`: a program another runner runs from its start (a button's block, run by its thing): what goes at the root of an Arc (`command`) stands directly in it. */
 	isProgram?:boolean;
-} & ArgConstraint;
+}
 
 /** Each arg of a verb, narrowed where the verb is written inside another verb's arc: `{ 'law.arc': { seconds: { max: 10 } } }`. */
 export type WhenInside = { readonly [a in ArgPath]:{ readonly [key:string]:ArgConstraint } };
@@ -92,7 +92,7 @@ export function stepWithoutWhile(step:Step):Step {
  * `until`): `until` stops the step once its watch is met, `within` once that many game seconds have passed, and
  * {@link WHILE_ARG} runs during it.
  */
-export const RUNTIME_ARGS:{ readonly [arg:string]:ArgSpec } = { until: { kind: 'watch?' }, within: { kind: 'number?' }, [WHILE_ARG]: { kind: 'arc?' } };
+const RUNTIME_ARGS:{ readonly [arg:string]:ArgSpec } = { until: { kind: 'watch?' }, within: { kind: 'number?' }, [WHILE_ARG]: { kind: 'arc?' } };
 
 /** And to an endless verb: `unbreakable=10s` keeps it going that long whatever its reaction's trigger does. */
 const ENDLESS_ARGS:{ readonly [arg:string]:ArgSpec } = { ...RUNTIME_ARGS, unbreakable: { kind: 'duration?' } };
@@ -319,7 +319,7 @@ export interface VerbDef {
 	cooldown?:number;
 	/**
 	 * Game seconds a step of it takes once in reach, before its effect lands: picking a lock, drawing a sword from a stone.
-	 * A kit's `durations` wins; `Verbs.duration` sets one worked out per step. Stopped meanwhile, nothing has happened.
+	 * A kit's `durations` wins; `Verbs.withDuration` sets one worked out per step. Stopped meanwhile, nothing has happened.
 	 */
 	duration?:number;
 }

@@ -1,11 +1,9 @@
 import { FAMILY_TAGS, reasoningTags, type ReasoningTags } from './models.js';
 import type { ChatMessage } from './provider.js';
 
-/**
- * Prefills for the model's reasoning channel.
- * Lifted from the LM Studio imageVision plugin: close empty reasoning in the tags the model's prompt template writes,
- * or use the Harmony `to=user` assistant header from the template.
- */
+// Prefills for the model's reasoning channel: an empty reasoning closed in the tags the model's prompt template writes,
+// or the Harmony `to=user` assistant header from the template.
+
 /** `<think>`'s kin some templates write instead. */
 const REASONING_KIN_RE = /<(redacted_thinking|thinking)>/i;
 export const PREFILL_MARKER = '§PREFILL§';
@@ -14,10 +12,10 @@ const TURN_OPEN_TOKENS = ['<|start|>', '<|im_start|>', '<|start_header_id|>', '<
 /** Each model's skip prefill, by modelKey. */
 const prefillByModelKey = new Map<string, string | undefined>();
 
-export type PromptTemplateMessage = {
+export interface PromptTemplateMessage {
 	role:'system' | 'user' | 'assistant';
 	content:string;
-};
+}
 
 export type ApplyPromptTemplate = (messages:PromptTemplateMessage[])=>Promise<string>;
 

@@ -22,9 +22,9 @@ describe('JudgeCase', () => {
 		const claims:(LeaseClaim | undefined)[] = [];
 		const run:ModelRun = (priority, work, signal, claim) => {
 			claims.push(claim);
-			return work(() => Promise.resolve({ content: '{"steps":[{"verb":"approve"}]}', toolCalls: [] }));
+			return work(() => Promise.resolve({ content: '{"steps":[{"verb":"approve_plan"}]}', toolCalls: [] }));
 		};
-		const verbs = judgeVerbs(['approve']);
+		const verbs = judgeVerbs(['approve_plan']);
 		for (const id of ['Keeper', 'Warden']) {
 			const lens = director.gamemaster(id)!.mind;
 			await new JudgeCase({ lens, ask: { runner: director.gamemaster(id)! }, system: 'You judge.', body: [], question: 'Well?', verbs, tools: {}, toolRounds: 0, reasoningBudget: 0, format: ArcFormat.ArcJSON, run, priority: 0, judging: { judge: 'Guard', kind: 'guard', runner: id } }).decide();
@@ -42,15 +42,15 @@ describe('JudgeCase', () => {
 		const requests:ChatRequest[] = [];
 		const run:ModelRun = (priority, work) => work((req) => {
 			requests.push(req as ChatRequest);
-			return Promise.resolve({ content: '{"steps":[{"verb":"approve"}]}', toolCalls: [], reasoning: 'Fine.' });
+			return Promise.resolve({ content: '{"steps":[{"verb":"approve_plan"}]}', toolCalls: [], reasoning: 'Fine.' });
 		});
 		const events:ThoughtEvent[] = [];
 		const keeper = director.gamemaster('Keeper')!;
-		await new JudgeCase({ lens: keeper.mind, ask: { runner: keeper }, system: 'You judge.', body: [], question: 'Well?', verbs: judgeVerbs(['approve']), tools: {}, toolRounds: 0, reasoningBudget: 0, format: ArcFormat.ArcJSON, run, priority: 0, judging: { judge: 'Guard', kind: 'guard', runner: 'Keeper' }, watch: (event) => events.push(event) }).decide();
+		await new JudgeCase({ lens: keeper.mind, ask: { runner: keeper }, system: 'You judge.', body: [], question: 'Well?', verbs: judgeVerbs(['approve_plan']), tools: {}, toolRounds: 0, reasoningBudget: 0, format: ArcFormat.ArcJSON, run, priority: 0, judging: { judge: 'Guard', kind: 'guard', runner: 'Keeper' }, watch: (event) => events.push(event) }).decide();
 		assert.equal(requests[0].thread, 'Guard (guard of Keeper)');
 		assert.deepEqual(events.map((event) => event.kind), ['start', 'reply', 'end']);
 		assert.deepEqual(events[0], { kind: 'start', who: 'Guard (guard of Keeper)', why: 'Well?', judging: { judge: 'Guard', kind: 'guard', runner: 'Keeper' } });
-		assert.deepEqual(events[1], { kind: 'reply', who: 'Guard (guard of Keeper)', reasoning: 'Fine.', arc: 'approve()' });
+		assert.deepEqual(events[1], { kind: 'reply', who: 'Guard (guard of Keeper)', reasoning: 'Fine.', arc: 'approve_plan()' });
 	});
 
 	it('offers and calls only the tools the mind it judges through is offered', async () => {
@@ -63,7 +63,7 @@ describe('JudgeCase', () => {
 		const requests:ChatRequest[] = [];
 		const run:ModelRun = (priority, work) => work((req) => {
 			requests.push(req as ChatRequest);
-			return Promise.resolve({ content: '{"steps":[{"verb":"approve"}]}', toolCalls: [] });
+			return Promise.resolve({ content: '{"steps":[{"verb":"approve_plan"}]}', toolCalls: [] });
 		});
 		const called:string[] = [];
 		const tool = (name:string, offered:boolean) => ({ description: name, parameters: { type: 'object' }, offered: () => offered, handler: () => {
@@ -72,7 +72,7 @@ describe('JudgeCase', () => {
 		} });
 		const keeper = director.gamemaster('Keeper')!;
 		const tools = { look: tool('look', true), picture: tool('picture', false) };
-		await new JudgeCase({ lens: keeper.mind, ask: { runner: keeper }, system: 'You judge.', body: [], question: 'Well?', verbs: judgeVerbs(['approve']), tools, always: (calls) => calls.picture().look(), toolRounds: 1, reasoningBudget: 0, format: ArcFormat.ArcJSON, run, priority: 0, judging: { judge: 'Guard', kind: 'guard', runner: 'Keeper' } }).decide();
+		await new JudgeCase({ lens: keeper.mind, ask: { runner: keeper }, system: 'You judge.', body: [], question: 'Well?', verbs: judgeVerbs(['approve_plan']), tools, always: (calls) => calls.picture().look(), toolRounds: 1, reasoningBudget: 0, format: ArcFormat.ArcJSON, run, priority: 0, judging: { judge: 'Guard', kind: 'guard', runner: 'Keeper' } }).decide();
 		assert.deepEqual(called, ['look']);
 		assert.match(JSON.stringify(requests[0].responseFormat), /"look"/);
 		assert.doesNotMatch(JSON.stringify(requests[0].responseFormat), /"picture"/);
@@ -85,7 +85,7 @@ describe('JudgeCase', () => {
 			.withWorld({ find: (id) => ({ id }) })
 			.addGamemaster('Keeper', {})
 			.connect();
-		const replies = ['{"steps":[{"verb":"look","from":"west"}]}', '{"steps":[{"verb":"look"},{"verb":"approve"}]}'];
+		const replies = ['{"steps":[{"verb":"look","from":"west"}]}', '{"steps":[{"verb":"look"},{"verb":"approve_plan"}]}'];
 		const run:ModelRun = (priority, work) => work(() => Promise.resolve({ content: replies.shift()!, toolCalls: [] }));
 		const called:unknown[] = [];
 		const look = { description: 'A look.', parameters: { type: 'object', properties: { from: { type: 'string' } } }, handler: (body:unknown, args:unknown) => {
@@ -93,8 +93,8 @@ describe('JudgeCase', () => {
 			return 'seen';
 		} };
 		const keeper = director.gamemaster('Keeper')!;
-		const verdict = await new JudgeCase({ lens: keeper.mind, ask: { runner: keeper }, system: 'You judge.', body: [], question: 'Well?', verbs: judgeVerbs(['approve']), tools: { look }, toolRounds: 3, reasoningBudget: 0, format: ArcFormat.ArcJSON, run, priority: 0, judging: { judge: 'Guard', kind: 'guard', runner: 'Keeper' } }).decide();
+		const verdict = await new JudgeCase({ lens: keeper.mind, ask: { runner: keeper }, system: 'You judge.', body: [], question: 'Well?', verbs: judgeVerbs(['approve_plan']), tools: { look }, toolRounds: 3, reasoningBudget: 0, format: ArcFormat.ArcJSON, run, priority: 0, judging: { judge: 'Guard', kind: 'guard', runner: 'Keeper' } }).decide();
 		assert.deepEqual(called, [{ from: 'west' }]);
-		assert.deepEqual(verdict?.map((step) => step.verb), ['approve']);
+		assert.deepEqual(verdict?.map((step) => step.verb), ['approve_plan']);
 	});
 });

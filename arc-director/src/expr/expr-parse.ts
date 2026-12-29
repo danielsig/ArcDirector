@@ -13,10 +13,10 @@ import { lexAt, METERS_HINT, type Tok, type TokKind } from './lex.js';
  */
 
 /** Where a node was written: `src.slice(from, to)`. */
-export type Span = { from:number; to:number };
+export interface Span { from:number; to:number }
 
 /** One arg of a call: `name=value` or `name: value`, else positional. */
-export type Arg = { name?:string; value:Syntax };
+export interface Arg { name?:string; value:Syntax }
 
 export type Syntax = Span & (
 	| { type:'lit'; value:ExprVal }
@@ -45,7 +45,7 @@ export type Syntax = Span & (
 );
 
 /** What the parser asks of the verbs an arc may name. A watch names none. */
-export type VerbHooks = {
+export interface VerbHooks {
 	/** The arg kinds of verb `name` by key, in order; undefined when no verb is so called. */
 	argsOf(name:string):{ readonly [key:string]:string } | undefined;
 	/** Whether verb `name`, given `args`, still takes a body: an arc it has not been given. */
@@ -61,7 +61,7 @@ export type VerbHooks = {
 	anyNamed(name:string):boolean;
 	/** Whether `name` written alone, not called, is a verb: a name `argsOf` knows only as called (a shorthand, `sob(…)`) is a word. */
 	isVerb(name:string):boolean;
-};
+}
 
 const NO_VERBS:VerbHooks = { argsOf: () => undefined, takesBody: () => false, takesBlock: () => false, isCondition: () => false, anyNamed: () => false, isVerb: () => false };
 
@@ -323,12 +323,6 @@ class Parser {
 		return this.sentence(this.postfix());
 	}
 
-	/**
-	 * `subject` and the words after it on its line as a function written as a sentence (`me is near Well`): its words, a
-	 * `not` among them once, and what it takes last, a whole operand with its own chain (`others.filter("guard")`). A bare
-	 * last word may be that operand or the name's last word: evaluation decides. A verb call is no subject, and a verb no
-	 * word; in an arc it is read only in what a verb is given (`if me is hurt { … }`, `wait(until=me is safe)`).
-	 */
 	/** What `read` reads, as steps again, a verb's arc or a block: no condition of the verb it is in. */
 	private statements<T>(read:()=>T):T {
 		const given = this._given;
@@ -352,6 +346,12 @@ class Parser {
 		}
 	}
 
+	/**
+	 * `subject` and the words after it on its line as a function written as a sentence (`me is near Well`): its words, a
+	 * `not` among them once, and what it takes last, a whole operand with its own chain (`others.filter("guard")`). A bare
+	 * last word may be that operand or the name's last word: evaluation decides. A verb call is no subject, and a verb no
+	 * word; in an arc it is read only in what a verb is given (`if me is hurt { … }`, `wait(until=me is safe)`).
+	 */
 	private sentence(subject:Syntax):Syntax {
 		// A whole statement of an arc is never one: a model's prose there stays an error the repair turn names.
 		if ((this._program && this._given === 0) || hasVerbCall(subject, this._verbs) || (subject.type === 'ident' && subject.name === 'let')) {
@@ -942,7 +942,7 @@ export function parseProgram(src:string, verbs:VerbHooks):Syntax | undefined {
 }
 
 /** The expression tree a watch evaluates: method calls as plain calls, `x in y` as `includes(y, x)`. */
-export function toAst(node:Syntax):Ast {
+function toAst(node:Syntax):Ast {
 	switch (node.type) {
 		case 'lit':
 			return { type: 'lit', value: node.value };
@@ -987,7 +987,7 @@ export function toAst(node:Syntax):Ast {
 	}
 }
 
-export type ParseResult = { ast:Ast; nodes:number };
+export interface ParseResult { ast:Ast; nodes:number }
 
 const cache = new Map<string, ParseResult>();
 

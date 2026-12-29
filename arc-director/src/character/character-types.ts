@@ -11,7 +11,7 @@ export interface Identity {
  * Something a character or collective wants. Once reached it stops being a goal: it stays pinned as a memory for
  * {@link GOAL_PINNED_THOUGHTS} thoughts, and after that only `recall` finds it.
  */
-export type Goal<TEntity = unknown> = {
+export interface Goal<TEntity = unknown> {
 	text:string;
 	priority?:number;
 	/**
@@ -20,10 +20,10 @@ export type Goal<TEntity = unknown> = {
 	 * ends one with `finish_goal`.
 	 */
 	until?:Condition<TEntity>;
-};
+}
 
 /** A goal of any game's, as a persona keeps it: its `until` is the director's to ask (`ArcDirector.isMet`). */
-export type PersonaGoal = Omit<Goal, 'until'> & { until?:string | ((...args:never[])=>boolean) };
+export interface PersonaGoal extends Omit<Goal, 'until'> { until?:string | ((...args:never[])=>boolean) }
 
 /** Thoughts a reached goal stays pinned, as long as the thoughts that keep a mentioned article or a tool's result from repeating. */
 export const GOAL_PINNED_THOUGHTS = 5;

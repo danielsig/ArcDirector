@@ -12,7 +12,7 @@ const VOICE_TIMEOUT_MS = 15_000;
 /** Wall-clock milliseconds a speech model that failed is not asked, so a dead server does not hold every line to its timeout. */
 const REST_MS = 30_000;
 /** {@link TTSOptions.maxPending}'s default. */
-export const DEFAULT_MAX_PENDING = 4;
+const DEFAULT_MAX_PENDING = 4;
 
 /** How lines are said aloud: what `withTTS` takes. */
 export interface TTSOptions {

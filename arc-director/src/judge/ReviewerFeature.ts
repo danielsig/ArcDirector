@@ -41,19 +41,21 @@ interface Review {
 
 /**
  * Reviewers (`addReviewer`): each looks over all of a runner's work in the world, across every task it was asked, as a
- * broad code review does. It tells the runner each `fix(what, where?)` its rules call for, waking it. It alone judges the
+ * broad code review does. It tells the runner each `fix_build(what, where?)` its rules call for, waking it. It alone judges the
  * whole: a {@link VerifierFeature} judges just the task at hand. A review is due by the clock (`reviewInterval`), a watch turning true,
  * or criteria a Verifier ruled on (`afterCriteria`); it is asked only once the runner is at rest, and never twice on the same case.
  * A review that finds something to fix is due again once the runner rests, so fixes left undone come back. That happens
  * `rounds` times in a row at most on one request. After that, fixes are told without waking, until a new request comes.
  */
 export class ReviewerFeature<TEntity = unknown> extends JudgeFeature<TEntity, ReviewerOptions<TEntity>> {
+	/** After the Verifier, whose rulings on criteria make a review due. */
+	public override readonly order = 93;
 	/** By runner id, then by judge id. */
 	private readonly _reviews = new Map<string, Map<string, Review>>();
 	private readonly _runners = new Map<string, ArcRunner<TEntity>>();
 
 	protected override get verdicts():readonly JudgeVerb[] {
-		return ['approve', 'fix'];
+		return ['approve_build', 'fix_build'];
 	}
 
 	protected override get kind():string {
@@ -128,7 +130,7 @@ export class ReviewerFeature<TEntity = unknown> extends JudgeFeature<TEntity, Re
 		const verdict = await this.judge(id, options, {
 			ask: { runner, ...ruled ? { criteria: ruled.criteria } : {} },
 			verbs: this.verdicts,
-			how: ['fix(what, where) for each thing that breaks a rule, its what saying what is wrong and what to do ("ThingA blocks ThingB: move it aside"); approve() only when nothing does.'],
+			how: ['fix_build(what, where) for each thing that breaks a rule, its what saying what is wrong and what to do ("ThingA blocks ThingB: move it aside"); approve_build() only when nothing does.'],
 			lines: [
 				...ruled ? [`${ruled.met ? 'Criteria met' : 'Criteria let go'}: ${showNamingText(ruled.criteria, (one) => lens.nameOf(one))}`] : [],
 				...this.openLines(runner),

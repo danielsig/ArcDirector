@@ -17,7 +17,7 @@ import { RESERVED_TAGS, type HostWorld } from './world-types.js';
 import { defined } from '../utils/collections.js';
 
 /** What `withWorldVerbs` takes. */
-export type WorldVerbsOptions<TEntity = unknown> = {
+export interface WorldVerbsOptions<TEntity = unknown> {
 	/**
 	 * How characters bound for the same character share it: a `line` to be served one at a time, a `ring` round it,
 	 * or `none`, each going straight in. `withRPG` gives `ring`, with `line` for `offer` and `give`; without it,
@@ -30,7 +30,7 @@ export type WorldVerbsOptions<TEntity = unknown> = {
 	 * more than once a step, so a program knows whether a line would take its body: keep it cheap and free of side effects.
 	 */
 	groupWalk?:(character:Character<TEntity>, verb:string, targets:readonly string[])=>boolean;
-};
+}
 
 /**
  * What characters do in the game's world (`withWorld`), which every director has: the stock world verbs (`go_to`,

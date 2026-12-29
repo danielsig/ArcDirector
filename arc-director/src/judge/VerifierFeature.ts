@@ -62,7 +62,7 @@ const DEFAULT_ROUNDS = 5;
 /** How many earlier requests a new one is read with. They say what "it", or a complaint, is about. */
 const REQUESTS_BEFORE = 2;
 /** How a Verifier is told to write criteria, for any request. */
-const CRITERIA = 'criteria(text): what the world must be like once the request is done, naming each thing it is about. Say nothing of anything else there, not even that it stays: what was asked may need it changed or gone. A name, number or place nobody gave stays open. What is to happen when someone later does something is met once it is set to: it need not have happened.';
+const CRITERIA = 'set_criteria(text): what the world must be like once the request is done, naming each thing it is about. Say nothing of anything else there, not even that it stays: what was asked may need it changed or gone. A name, number or place nobody gave stays open. What is to happen when someone later does something is met once it is set to: it need not have happened.';
 
 /** The verbs a Verifier is on unless set: world-building's, and those a Guard is on. */
 export const VERIFIED_VERBS:readonly string[] = uniq([...Object.keys(WORLDBUILDING_VERB_DEFS), ...LAND_VERBS, ...GUARDED_VERBS]);
@@ -79,10 +79,10 @@ function urgencyOf(left:number, total:number):string | undefined {
  * Verifiers (`addVerifier`): each holds a runner to the task it was asked last, round after round. It judges nothing
  * done for an earlier task: the whole of the work is for a {@link ReviewerFeature}. A reply to a new request waits
  * until it has written the criteria: what the world must be like once the request is done. Once the runner is at rest (running
- * nothing, neither thinking nor due to think but for a rethink) it checks the world against them: `approve()`, and
- * they are met (`Feature.criteriaVerified`); else each `fix(what, where?)` is told to the runner, waking it, and the next
+ * nothing, neither thinking nor due to think but for a rethink) it checks the world against them: `approve_build()`, and
+ * they are met (`Feature.criteriaVerified`); else each `fix_build(what, where?)` is told to the runner, waking it, and the next
  * round waits for it to rest again. A check with no verdict spends its round and comes again. Where the map keeps its history (`withWorldbuilding`), it is shown the commits made
- * since its criteria were written. `revert(commit, why)` takes back that commit and every one after it (the earliest,
+ * since its criteria were written. `revert_build(commit, why)` takes back that commit and every one after it (the earliest,
  * where it names several), never one from before. Past its last round the criteria are let go and the runner told without waking. The criteria of a new request are written with the earlier requests in view, not their criteria, which a small model copies. So a request that corrects an earlier one (a change, a complaint, "it") is read with it, and one for something new stands alone. A check under way is dropped when
  * the runner starts a thought.
  */
@@ -94,7 +94,7 @@ export class VerifierFeature<TEntity = unknown> extends JudgeFeature<TEntity, Ve
 	private readonly _criteria = new Map<string, Map<string, Criteria>>();
 
 	protected override get verdicts():readonly JudgeVerb[] {
-		return ['approve', 'fix', 'revert', 'criteria'];
+		return ['approve_build', 'fix_build', 'revert_build', 'set_criteria'];
 	}
 
 	protected override get kind():string {
@@ -149,7 +149,7 @@ export class VerifierFeature<TEntity = unknown> extends JudgeFeature<TEntity, Ve
 			const before = this._criteria.get(runner.id)?.get(id)?.requests.slice(-REQUESTS_BEFORE) ?? [];
 			const verdict = await this.judge(id, options, {
 				ask,
-				verbs: ['criteria'],
+				verbs: ['set_criteria'],
 				how: [
 					CRITERIA,
 					...before.length > 0 ? ['What was asked before is done with, and no criterion. Only where this request changes or corrects it ("move it closer") is it the same task: then write what was asked before, with that change. A line that only tells how something is now ("it is in the water") is a complaint, not a wish: what was asked before still stands, and what it complains of must be gone ("the Bench stands by the Well, none of it in water").'] : [],
@@ -164,7 +164,7 @@ export class VerifierFeature<TEntity = unknown> extends JudgeFeature<TEntity, Ve
 				signal: reply.signal,
 			});
 			// Criteria written over several steps are one text.
-			const text = this.said(verdict, 'criteria').map((step) => step.args.text).filter((part) => typeof part === 'string' && part.trim()).join(' ');
+			const text = this.said(verdict, 'set_criteria').map((step) => step.args.text).filter((part) => typeof part === 'string' && part.trim()).join(' ');
 			if (text) {
 				this.settle(runner.id, id);
 				getOrAdd(this._criteria, runner.id, () => new Map()).set(id, { text: namedText(this.wordsOf(text, runner)), requests: [...before, request], since: this.director.getFeature(WorldbuildingFeature)?.getLastCommit() ?? 0, round: 0, isDue: true, isSettled: false });
@@ -214,9 +214,9 @@ export class VerifierFeature<TEntity = unknown> extends JudgeFeature<TEntity, Ve
 		const ask = { runner, request: namingText(open.requests.at(-1)!), criteria: namingText(open.text), round, rounds };
 		const verdict = await this.judge(id, options, {
 			ask,
-			verbs: history.length > 0 ? ['approve', 'fix', 'revert'] : ['approve', 'fix'],
+			verbs: history.length > 0 ? ['approve_build', 'fix_build', 'revert_build'] : ['approve_build', 'fix_build'],
 			how: [
-				`approve() if the world meets the criteria; else fix(what, where) for each thing this task still needs${history.length > 0 ? ', or revert(commit, why) to take back that commit of this task and every one after it when what they built is beyond repair' : ''}.`,
+				`approve_build() if the world meets the criteria; else fix_build(what, where) for each thing this task still needs${history.length > 0 ? ', or revert_build(commit, why) to take back that commit of this task and every one after it when what they built is beyond repair' : ''}.`,
 				...urgency ? [urgency] : [],
 			],
 			lines: [
@@ -233,9 +233,9 @@ export class VerifierFeature<TEntity = unknown> extends JudgeFeature<TEntity, Ve
 			open.check = undefined;
 		}
 		// A model reverts each commit it wants gone, and the earliest takes the later ones with it. A commit from before its task is ignored.
-		const reverted = this.said(verdict, 'revert').map((step) => Number(step.args.commit)).filter((commit) => Number.isInteger(commit) && commit > open.since);
+		const reverted = this.said(verdict, 'revert_build').map((step) => Number(step.args.commit)).filter((commit) => Number.isInteger(commit) && commit > open.since);
 		const from = reverted.length > 0 ? Math.min(...reverted) : undefined;
-		const why = this.said(verdict, 'revert').find((step) => Number(step.args.commit) === from)?.args.why;
+		const why = this.said(verdict, 'revert_build').find((step) => Number(step.args.commit) === from)?.args.why;
 		const fixes = this.fixesIn(verdict, runner);
 		if (check.signal.aborted || this._criteria.get(runner.id)?.get(id) !== open) {
 			return;
@@ -245,7 +245,7 @@ export class VerifierFeature<TEntity = unknown> extends JudgeFeature<TEntity, Ve
 		const isReverted = from !== undefined && building?.revert(from).ok === true;
 		// A check with no verdict (a revert of a commit there is not counts as none) spends its round and comes again, so
 		// criteria are never left unchecked while the runner rests.
-		if (!isReverted && fixes.length === 0 && this.said(verdict, 'approve').length === 0) {
+		if (!isReverted && fixes.length === 0 && this.said(verdict, 'approve_build').length === 0) {
 			if (isLast) {
 				this.end(id, runner, { criteria: namingText(open.text), met: false, round });
 			}

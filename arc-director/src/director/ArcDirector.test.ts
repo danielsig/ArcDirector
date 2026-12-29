@@ -3729,7 +3729,7 @@ describe('routine', () => {
 	it('gives way to an order at once, appended or not, and goes on from where it left off once the order is done', async () => {
 		const { director, hilda: baker, ran, tick } = await hilda();
 		await tick(2);
-		void baker.obey(parseArc('go_to(Well)', baker.verbs), true);
+		void baker.obey(parseArc('go_to(Well)', baker.verbs), Meet.Append);
 		await sleep(5);
 		assert.deepEqual([baker.isOnRoutine, ran], [false, ['go_to Oven', 'go_to Well']], 'the appended order did not wait for the round to end');
 		await tick(5);

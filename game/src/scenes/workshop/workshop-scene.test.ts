@@ -45,7 +45,7 @@ async function workshop({ chat = () => 'pass()', embodied = false }:{ chat?:()=>
 	const director = new ArcDirector<GameObject>().addFake({ models: { main: { id: 'fake' }, local: { id: 'fake' } }, chat: async (req) => {
 		asked.push(req.messages.map((message) => (typeof message.content === 'string' ? message.content : '')).join('\n'));
 		const isGuard = typeof req.messages[0]?.content === 'string' && req.messages[0].content.startsWith('You check a plan');
-		return { content: isGuard ? '{"steps":[{"verb":"approve"}]}' : req.responseFormat ? '{}' : chat(), toolCalls: [] };
+		return { content: isGuard ? '{"steps":[{"verb":"approve_plan"}]}' : req.responseFormat ? '{}' : chat(), toolCalls: [] };
 	} });
 	// Its models are the fake's alone: no skills found by meaning.
 	Object.assign(director, { addProvider: () => director, addLMStudio: () => director });

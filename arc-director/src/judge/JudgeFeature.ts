@@ -278,9 +278,9 @@ export abstract class JudgeFeature<TEntity = unknown, TOptions extends JudgeOpti
 		return namingText(parseTextWithIDs(String(text ?? '').trim(), (word) => names.idOf(word)));
 	}
 
-	/** The `fix` steps of `verdict`, as open fixes. */
+	/** The `fix_build` steps of `verdict`, as open fixes. */
 	protected fixesIn(verdict:Arc | undefined, runner:ArcRunner<TEntity>):OpenFix[] {
-		return this.said(verdict, 'fix').map((step) => ({
+		return this.said(verdict, 'fix_build').map((step) => ({
 			what: this.wordsOf(step.args.what, runner),
 			...typeof step.args.where === 'string' && step.args.where.trim() ? { where: this.wordsOf(step.args.where, runner) } : {},
 		}));

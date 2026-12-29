@@ -8,12 +8,12 @@ export enum ReasoningOff {
 	Strength = 'strength',
 }
 
-export type ModelTier = {
+export interface ModelTier {
 	id:string;
 	reasoning?:boolean;
 	/** How to shrink CoT when `enableReasoning` is false. Default `no_think`. */
 	reasoningOff?:ReasoningOff;
-};
+}
 
 /** Reasoning-off hints. Not a model preference; `modelGrade` picks the default. */
 export const MODEL_TIERS:ModelTier[] = [
@@ -29,7 +29,7 @@ export const PREFERRED_MODELS = MODEL_TIERS
 export const REASONING_OPTIONS = ['off', 'on', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;
 export type ReasoningOption = typeof REASONING_OPTIONS[number];
 
-export type ModelInfo = {
+export interface ModelInfo {
 	id:string;
 	state?:string;
 	type?:string;
@@ -59,7 +59,7 @@ export type ModelInfo = {
 	loadedConfig?:HttpLoadConfig;
 	/** What it takes in and gives out (`text`, `image`, `audio`), from the catalog's `architecture` where it says. */
 	modalities?:ModelModalities;
-};
+}
 
 /** What a model takes in and gives out: `text`, `image`, `audio`. */
 export interface ModelModalities {
@@ -133,7 +133,7 @@ export function alwaysReasons(id:string):boolean {
  * How a template marks reasoning: what opens and closes it, and the whole of it around `text` (`''` for empty reasoning).
  * `tokens`: the one token that opens it and the one that closes it, where each is one token of the family's vocabulary.
  */
-export type ReasoningTags = { open:string; close:string; reasoning:(text:string)=>string; tokens?:{ open:string; close:string } };
+export interface ReasoningTags { open:string; close:string; reasoning:(text:string)=>string; tokens?:{ open:string; close:string } }
 
 /** `<name>` tags, which Qwen3, QwQ, DeepSeek R1 and Phi-4 reasoning write their reasoning in; `<think>` and `</think>` are one token each. */
 export function reasoningTags(name = 'think'):ReasoningTags {

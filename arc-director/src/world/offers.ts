@@ -22,7 +22,7 @@ export interface Offer {
 }
 
 /** An offer taken: the taker hands `pay` to its maker and receives `receive`. */
-export type OfferMatch = { offer:Offer; pay:CountMap; receive:CountMap };
+export interface OfferMatch { offer:Offer; pay:CountMap; receive:CountMap }
 
 /** How many of `name` a bundle holds, as {@link sameWords} reads names: `SilverTrout` is `Silver Trout`. */
 export function countOf(bundle:CountMap, name:string):number {

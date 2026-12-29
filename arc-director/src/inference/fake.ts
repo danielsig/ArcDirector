@@ -80,7 +80,7 @@ export function hashEmbed(text:string, dims = 8):number[] {
  * it holds answers to a grammar (`takesGrammar`), and `pick`, with which it is a System One instead, under its one
  * role, its name.
  */
-export type FakeConfig = ProviderConfig & { chat?:FakeChatFn; embed?:FakeEmbedFn; pick?:SystemOne['pick']; vision?:boolean; takesGrammar?:boolean };
+export interface FakeConfig extends ProviderConfig { chat?:FakeChatFn; embed?:FakeEmbedFn; pick?:SystemOne['pick']; vision?:boolean; takesGrammar?:boolean }
 
 /** Canned replies for tests (`addFake`): each model's id is `fake` unless its spec says. */
 export class Fake extends ModelProvider {

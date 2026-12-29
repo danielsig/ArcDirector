@@ -1,9 +1,9 @@
 import type { ChatContent, ChatMessage, ToolCall } from './provider.js';
 
-export type ThreadSnapshot = {
+export interface ThreadSnapshot {
 	id:string;
 	messages:ChatMessage[];
-};
+}
 
 const THREAD_CAP = 32;
 

@@ -8,18 +8,18 @@ import { NAMES_OVER_NUMBERS } from './prompt.js';
 /** Default introduction placed ahead of a host-rendered SVG so a model judges shapes directly without reading raw coordinates aloud. */
 const DEFAULT_INTRO = `Your own geometric view of what is in front of you, drawn for you alone: nobody sent it and nobody else sees it (SVG, exact: take every shape and proportion from it; each id names a part and class says what it is). ${NAMES_OVER_NUMBERS}`;
 
-/** One rendered SVG perception returned by {@link SvgPerceptionOptions.render}. */
-export interface SvgPerception {
+/** One rendered SVG perception returned by {@link SVGPerceptionOptions.render}. */
+export interface SVGPerception {
 	/** The SVG markup (`<svg ...>...</svg>`). */
 	svg:string;
-	/** Optional introduction placed ahead of `svg` for this thought, overriding {@link SvgPerceptionOptions.intro}. */
+	/** Optional introduction placed ahead of `svg` for this thought, overriding {@link SVGPerceptionOptions.intro}. */
 	intro?:string;
 }
 
-/** How {@link SvgPerceptionFeature} draws and places host-provided SVG perceptions (items, weapons, floorplans, diagrams, target overlays). */
-export interface SvgPerceptionOptions {
+/** How {@link SVGPerceptionFeature} draws and places host-provided SVG perceptions (items, weapons, floorplans, diagrams, target overlays). */
+export interface SVGPerceptionOptions {
 	/** Renders the SVG view for `id` (the character, collective or gamemaster thinking), or undefined when nothing should be shown. */
-	render:(id:string)=>SvgPerception | string | undefined | Promise<SvgPerception | string | undefined>;
+	render:(id:string)=>SVGPerception | string | undefined | Promise<SVGPerception | string | undefined>;
 	/** Default introduction placed ahead of the SVG; defaults to a concise geometric-reading hint. */
 	intro?:string;
 	/** Whether `id` receives the SVG directly in its prompt (`true` for all minds by default). */
@@ -31,22 +31,20 @@ export interface SvgPerceptionOptions {
 }
 
 /**
- * Host-rendered SVG perception (`withSvgPerception`): lets any text-only or multimodal mind perceive arbitrary 2D
+ * Host-rendered SVG perception (`withSVGPerception`): lets any text-only or multimodal mind perceive arbitrary 2D
  * vector geometry — crafted items, weapon silhouettes, floorplans, blueprints, or overlaid target vs. current shapes —
  * in the same high-salience prompt slot as {@link MapFeature} (`PromptPart.map`), without requiring a vision model.
  */
-export class SvgPerceptionFeature<TEntity = unknown> extends Feature<TEntity> {
+export class SVGPerceptionFeature<TEntity = unknown> extends Feature<TEntity> {
 	/** Prompt text prepared for each mind's upcoming thought, by mind id. */
 	private readonly _prompted = new Map<string, string>();
-	/** Last rendered SVG perception per mind id, so hosts or UIs can inspect exactly what a mind saw. */
-	private readonly _last = new Map<string, SvgPerception>();
 
-	constructor(private _options:SvgPerceptionOptions) {
+	constructor(private _options:SVGPerceptionOptions) {
 		super();
 	}
 
 	/** Draws as `options` say from now on; a setting left out or handed as `undefined` keeps its value. */
-	public configure(options:Partial<SvgPerceptionOptions>):this {
+	public configure(options:Partial<SVGPerceptionOptions>):this {
 		this._options = { ...this._options, ...defined(options) };
 		return this;
 	}
@@ -67,7 +65,6 @@ export class SvgPerceptionFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (shown) {
 			const intro = (shown.intro ?? this._options.intro ?? DEFAULT_INTRO).trim();
 			this._prompted.set(mind.id, intro ? `${intro}\n${shown.svg}` : shown.svg);
-			this._last.set(mind.id, shown);
 		}
 		else {
 			this._prompted.delete(mind.id);
@@ -80,12 +77,7 @@ export class SvgPerceptionFeature<TEntity = unknown> extends Feature<TEntity> {
 		return map ? { map } : undefined;
 	}
 
-	/** The last SVG perception rendered for `mindID`, if any. */
-	public lastOf(mindID:string):SvgPerception | undefined {
-		return this._last.get(mindID);
-	}
-
-	/** Opt-in on-demand tool registered when {@link SvgPerceptionOptions.tool} is configured. */
+	/** Opt-in on-demand tool registered when {@link SVGPerceptionOptions.tool} is configured. */
 	public get tool():ToolSpec<TEntity> {
 		return {
 			description: () => this._options.toolDescription ?? 'Inspect the current SVG geometric view of the object or layout in front of you.',
@@ -98,14 +90,14 @@ export class SvgPerceptionFeature<TEntity = unknown> extends Feature<TEntity> {
 				if (!shown) {
 					return { error: 'nothing to inspect' };
 				}
-				this._last.set(mind.id, shown);
 				const intro = (shown.intro ?? this._options.intro ?? DEFAULT_INTRO).trim();
-				return { ok: true, svg: intro ? `${intro}\n${shown.svg}` : shown.svg };
+				// Plain text, so the model reads the SVG as drawn and not escaped inside a JSON string.
+				return intro ? `${intro}\n${shown.svg}` : shown.svg;
 			},
 		};
 	}
 
-	private async renderFor(id:string):Promise<SvgPerception | undefined> {
+	private async renderFor(id:string):Promise<SVGPerception | undefined> {
 		try {
 			const raw = await this._options.render(id);
 			if (typeof raw === 'string') {
@@ -126,14 +118,14 @@ export class SvgPerceptionFeature<TEntity = unknown> extends Feature<TEntity> {
 declare module '../director/ArcDirector.js' {
 	interface ArcDirector<TEntity> {
 		/**
-		 * {@link SvgPerceptionFeature}: injects host-rendered SVG geometry (weapons, crafted objects, floorplans,
+		 * {@link SVGPerceptionFeature}: injects host-rendered SVG geometry (weapons, crafted objects, floorplans,
 		 * diagrams, target overlays) into minds' prompts (`PromptPart.map`) without needing a vision model.
 		 */
-		withSvgPerception(options:SvgPerceptionOptions):this;
-		getSvgPerception():SvgPerceptionFeature<TEntity> | undefined;
+		withSVGPerception(options:SVGPerceptionOptions):this;
+		getSVGPerception():SVGPerceptionFeature<TEntity> | undefined;
 	}
 }
 
-export function withSvgPerception<TEntity>(this:ArcDirector<TEntity>, options:SvgPerceptionOptions):ArcDirector<TEntity> {
-	return this.configureFeature(SvgPerceptionFeature<TEntity>, () => new SvgPerceptionFeature<TEntity>(options), (feature) => feature.configure(options));
+export function withSVGPerception<TEntity>(this:ArcDirector<TEntity>, options:SVGPerceptionOptions):ArcDirector<TEntity> {
+	return this.configureFeature(SVGPerceptionFeature<TEntity>, () => new SVGPerceptionFeature<TEntity>(options), (feature) => feature.configure(options));
 }

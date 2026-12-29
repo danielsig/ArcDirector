@@ -112,7 +112,7 @@ interface Lagging {
 }
 
 /** What a mind writes to make a thing a relay, and to stop. */
-export const RELAY_VERB_DEFS = {
+const RELAY_VERB_DEFS = {
 	relay: {
 		args: { thing: 'id', feed: 'string', hears: 'number?', plays: 'number?', sees: 'number?', shows: 'number?', keeps: 'number?' },
 		help: 'makes a thing a relay on a feed: what is said within hears= paces of it is heard within plays= paces of every other relay on that feed (0: only by whoever holds it); sees= paces makes it an eye, shows= paces a screen of the eyes on its feed, keeps= seconds of what it takes in it records; an intercom: relay(ThingA, hall, hears=3, plays=3) and relay(ThingB, hall, hears=3, plays=3); a control named on, at 0 or off, cuts it',

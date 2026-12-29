@@ -27,9 +27,9 @@ import { sortBy } from '../utils/collections.js';
 export type PromptStyle = 'full' | 'compact';
 
 /** Standing reasoning line per reasoning state. `on` defaults to {@link DEFAULT_REASONING_INSTRUCTIONS}, `off` to nothing. */
-export type ReasoningInstructions = { on?:string; off?:string };
+export interface ReasoningInstructions { on?:string; off?:string }
 
-export type StablePrefixOpts = {
+export interface StablePrefixOpts {
 	/** The game's own rules (`withRules`), after the library's standing ones, which they cannot remove. */
 	rules?:readonly string[];
 	includeWatches?:boolean;
@@ -76,7 +76,7 @@ export type StablePrefixOpts = {
 	explicitThinkAllowedInside?:readonly ArgPath[];
 	/** Default `full`. */
 	style?:PromptStyle;
-};
+}
 
 /**
  * Identity + standing instructions. Keep this byte-stable across thoughts so
@@ -587,7 +587,7 @@ function chooseSentence(verbs:VerbRegistry, format:ArcFormat, wrap:string, choic
 	const outer = ARC_FORMATS[format].isText ? '' : wrap;
 	const close = outer ? ', group=Alpha)' : '';
 	const text = looped ? `${outer}loop(${choose}, until=!some(others))${close}` : `${outer}${choose}${close}`;
-	const example = showArc(text, verbs, format);
+	const example = bare.length < 3 && ARC_FORMATS[format].isText ? placeholderChoose(looped) : showArc(text, verbs, format);
 	if (!ARC_FORMATS[format].isText) {
 		// An example that does not parse (a placeholder, or no loop in the kit) is Arc text: not one to show beside JSON.
 		const shown = example === text ? ' ' : `, as in:\n${example}\n`;
@@ -598,6 +598,12 @@ function chooseSentence(verbs:VerbRegistry, format:ArcFormat, wrap:string, choic
 	const again = looped ? ', again on each loop,' : '';
 	const where = wrap ? `, as in this ${wrap.match(/^\w+/)?.[0]} body` : ', as in';
 	return `Each choice is name: step inside choose("goal") { }${where}:\n${example}\nThe goal is choose's only quoted string: never a quoted label before a choice. A fast model runs the one that fits right now${again} without asking you.${count}`;
+}
+
+/** `choose` in Arc text with placeholder choices, indented as {@link formatArcBlocks} writes a parsed arc, which placeholders are not. */
+function placeholderChoose(looped:boolean):string {
+	const choose = ['choose("why you choose") {', ...['first', 'second', 'third'].map((name) => `\t${name}: <arc>`), '}'];
+	return (looped ? ['loop(until=!some(others)) {', ...choose.map((line) => `\t${line}`), '}'] : choose).join('\n');
 }
 
 /** How `command(who, append=true)` queues orders, for a mind offered it. */
@@ -847,7 +853,7 @@ const RUN_STATE_WORDS:{ readonly [state in RunState]:(file:ProgramFile)=>string 
 };
 
 /** Letters of program files past which each shows only its header and the line it is at. */
-export const PROGRAM_FILES_CAP = 1500;
+const PROGRAM_FILES_CAP = 1500;
 
 /** What `senses` show, a block a sense under its name; none for a sense that shows nothing. */
 export function sensesBlocks(senses:{ [name:string]:unknown }):string[] {

@@ -1,9 +1,7 @@
 import type { ArcDirector } from '../director/ArcDirector.js';
 import { thoughtRecencyScale } from './think-score.js';
-import { SimpleMindQueue, type SimpleMindQueueOpts } from './SimpleMindQueue.js';
-import { MindScheduler, type MindQueueOpts, type ThoughtRow } from './scheduler.js';
-
-export type PriorityMindQueueOpts = MindQueueOpts;
+import { SimpleMindQueue } from './SimpleMindQueue.js';
+import { MindScheduler, type MindQueueOptions, type ThoughtRow } from './scheduler.js';
 
 /** Highest watch / arc score first, then recency. */
 export class PriorityMindQueue extends MindScheduler {
@@ -38,15 +36,15 @@ export class PriorityMindQueue extends MindScheduler {
 declare module '../director/ArcDirector.js' {
 	interface ArcDirector<TEntity> {
 		/** `withQueue(new PriorityMindQueue(opts))`, the default. A director has one queue, so another `with*MindQueue` replaces it. */
-		withPriorityMindQueue(opts?:PriorityMindQueueOpts):this;
+		withPriorityMindQueue(opts?:MindQueueOptions):this;
 		/** `withQueue(new SimpleMindQueue(opts))`: first in, first out. */
-		withSimpleMindQueue(opts?:SimpleMindQueueOpts):this;
+		withSimpleMindQueue(opts?:MindQueueOptions):this;
 	}
 }
-export function withPriorityMindQueue<TEntity>(this:ArcDirector<TEntity>, opts?:PriorityMindQueueOpts):ArcDirector<TEntity> {
+export function withPriorityMindQueue<TEntity>(this:ArcDirector<TEntity>, opts?:MindQueueOptions):ArcDirector<TEntity> {
 	return this.withQueue(new PriorityMindQueue(opts));
 }
-export function withSimpleMindQueue<TEntity>(this:ArcDirector<TEntity>, opts?:SimpleMindQueueOpts):ArcDirector<TEntity> {
+export function withSimpleMindQueue<TEntity>(this:ArcDirector<TEntity>, opts?:MindQueueOptions):ArcDirector<TEntity> {
 	return this.withQueue(new SimpleMindQueue(opts));
 }
 
@@ -54,8 +52,8 @@ export { thoughtRecencyScale } from './think-score.js';
 export {
 	type MayThink,
 	type MindQueue,
-	type MindQueueOpts,
+	type MindQueueOptions,
 	ThoughtReason,
 	type ThoughtRow,
 } from './scheduler.js';
-export { SimpleMindQueue, type SimpleMindQueueOpts } from './SimpleMindQueue.js';
+export { SimpleMindQueue } from './SimpleMindQueue.js';

@@ -63,11 +63,11 @@ export function asWatches(raw?:{ [name:string]:string }):Watches {
 	return out;
 }
 
-export type WatchOps = {
+export interface WatchOps {
 	add:Watches;
 	edit:Watches;
 	remove:string[];
-};
+}
 
 /** Drop extras whose names collide with pins. Pins win. */
 export function extrasWithoutPins(extras:Watches, pinned:Watches):Watches {

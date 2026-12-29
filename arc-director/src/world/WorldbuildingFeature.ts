@@ -4,7 +4,7 @@ import { isArc, isCountMap, type Arc, type ArcResult, type Step, type StepArg } 
 import { argProblem } from '../arc/constraints.js';
 import { argBase, type ArgSpec, type VerbArgKind, type VerbArgMap, type VerbDef } from '../arc/stock-verbs.js';
 import { Gamemaster } from '../character/Gamemaster.js';
-import type { ArcRunner } from '../character/arc-runner.js';
+import { Meet, type ArcRunner } from '../character/arc-runner.js';
 import type { Character } from '../character/Character.js';
 import { Collective } from '../collective/Collective.js';
 import { namingText, parseTextWithIDs, showNamingText, readTextWithIDs, writtenText, type NameOf, type NamingText } from '../character/text-with-ids.js';
@@ -2129,7 +2129,7 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 					character.collective = group;
 				}
 				if (character && isArc(args.arc)) {
-					character.obey(args.arc, false, by);
+					character.obey(args.arc, Meet.Merge, by);
 				}
 			}
 			if (kind.type === 'character' && feeling && !replay) {

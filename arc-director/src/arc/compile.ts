@@ -78,7 +78,7 @@ export class RejectedParts extends ArcError {
 }
 
 /** What a reply is read against: the verbs it may use, the world its watches ask, and whom its names mean. */
-export type ReplyContext = {
+export interface ReplyContext {
 	verbs:VerbRegistry;
 	/** The watch language's view of the world as the writer sees it: what a tag test and a watch function mean. */
 	catalog?:()=>Catalog | undefined;
@@ -97,7 +97,7 @@ export type ReplyContext = {
 	 * maybe run): the world ruling one of its steps out.
 	 */
 	problem?:(arc:Arc, stood:Arc)=>ArcError | undefined;
-};
+}
 
 /**
  * Reads a model's replies into arcs in ids, ready to run: its names mapped, tag tests in the language's own form, and

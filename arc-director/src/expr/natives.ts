@@ -30,7 +30,7 @@ const BADLY_HURT = 0.35;
  * functions and how numbers are written (`addFunctions`, `withStringifiers`), each feature's, and the director's cache and
  * memory of the last thought. Internal: hosts give its parts through those builder methods.
  */
-export type CatalogInputs = Pick<Catalog, 'unmark' | 'random' | 'kept'> & {
+export interface CatalogInputs extends Pick<Catalog, 'unmark' | 'random' | 'kept'> {
 	me:ExprEntity;
 	others:ExprEntity[];
 	items:ExprEntity[];
@@ -80,7 +80,7 @@ export type CatalogInputs = Pick<Catalog, 'unmark' | 'random' | 'kept'> & {
 	listCap?:number;
 	/** The mind's watches by name, read as values where an expression names one (`Catalog.watches`). */
 	watches?:{ readonly [name:string]:string };
-};
+}
 
 function hpFromFields(who:ExprEntity):{ hp:number; maxHP:number } | undefined {
 	const hp = who.fields?.hp;

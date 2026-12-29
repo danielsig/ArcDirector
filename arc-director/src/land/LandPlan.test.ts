@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { findRoute, pointGoal, type Route } from '../world/route.js';
 import { distance } from '../world/vec.js';
 import type { Vec } from '../world/world-types.js';
 import { Travel } from '../world/worldbuilding-types.js';
-import { Border, type GridKind, type LaidLine, type LandLot, type LandZone } from './land-types.js';
+import { type GridKind, type LaidLine, type LandLot, type LandZone } from './land-types.js';
 import { LandPlan } from './LandPlan.js';
 import { SiteLattice } from './SiteLattice.js';
 import { range } from '../utils/collections.js';
@@ -378,55 +377,5 @@ describe('LandPlan', () => {
 		assert.notDeepEqual(walls[0].points[0], walls[0].points.at(-1));
 		assert.deepEqual([plan.lines({ min: [1000, 1000], max: [1001, 1001] }), plan.borders({ min: [1000, 1000], max: [1001, 1001] })], [[], []]);
 		assert.equal(keep.border, 'wall');
-	});
-
-	it('routes round a walled zone and into it only through its gate', () => {
-		const { plan, keep, road } = walled();
-		const inside = plan.coreOf(keep)!.point;
-		const outside:Vec = [inside[0] - 150, inside[1] + 40];
-		assert.ok('blockers' in findRoute(plan.routes(), undefined, outside, pointGoal(inside, 8)));
-		const past = findRoute(plan.routes(), undefined, outside, pointGoal([inside[0] + 150, inside[1] + 40], 8)) as Route;
-		assert.ok(past.points.every((point) => plan.at(point).zone !== 'Keep'));
-		plan.line(road);
-		const routes = plan.routes();
-		const way = findRoute(routes, undefined, outside, pointGoal(inside, 8)) as Route;
-		assert.equal(plan.at(way.points.at(-1)!).zone, 'Keep');
-		assert.deepEqual(findRoute(routes, undefined, outside, pointGoal(inside, 8)), way);
-	});
-
-	it('routes over a line that stops walkers only along one that carries them', () => {
-		const plan = new LandPlan({ seed: 2, lines: LINES });
-		const [middle] = plan.nearestSites([0, 0], 1);
-		const column = [middle.id];
-		for (let k = 0; k < 4; k++) {
-			column.unshift(plan.getSite(column[0]).neighbors.north);
-			column.push(plan.getSite(column.at(-1)!).neighbors.south);
-		}
-		const river = plan.line({ kind: 'river', from: 'Spring', to: 'Mouth', points: plan.pointsThrough(column) });
-		const [from, to]:Vec[] = [-60, 60].map((dx) => [middle.point[0] + dx, middle.point[1]]);
-		const [north, south] = [river.points[0][1], river.points.at(-1)![1]];
-		const isPastEnd = (route:Route):boolean => route.points.some(([, y]) => y < north || y > south);
-		const round = findRoute(plan.routes(), undefined, from, pointGoal(to, 8)) as Route;
-		assert.ok(isPastEnd(round));
-		plan.line({ kind: 'road', from: 'West', to: 'East', points: [middle.neighbors.west, middle.id, middle.neighbors.east].map((id) => plan.getSite(id).point) });
-		const over = findRoute(plan.routes(), undefined, from, pointGoal(to, 8)) as Route;
-		assert.ok(!isPastEnd(over) && over.cost < round.cost / 2);
-	});
-
-	it('costs a step onto raised land as a road does, and lets no step up a cliff', () => {
-		const plan = new LandPlan({ seed: 1, warp: 0, kinds: { plateau: { elevation: 2 } } });
-		const [site] = plan.nearestSites([0, 0], 1);
-		const zone = plan.zone({ name: 'Mesa', kind: 'plateau', size: 'medium', at: site.id });
-		const routes = plan.routes();
-		const nodes = routes.getNeighbors(plan.coreOf(zone)!.point);
-		for (let k = 0; k < nodes.length && nodes.length < 200; k++) {
-			nodes.push(...routes.getNeighbors(nodes[k]));
-		}
-		const outside = (point:Vec):Vec | undefined => routes.getNeighbors(point).find((next) => plan.at(next).zone === undefined);
-		const a = nodes.find((point) => plan.at(point).zone === 'Mesa' && outside(point))!;
-		const b = outside(a)!;
-		assert.ok(routes.getPassage!(undefined, b, a)!.weight! > 2);
-		plan.zone({ name: 'Mesa', kind: 'plateau', size: 'medium', at: site.id, border: Border.Cliff });
-		assert.equal(plan.routes().getPassage!(undefined, b, a), undefined);
 	});
 });

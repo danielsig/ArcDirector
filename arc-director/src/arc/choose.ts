@@ -10,7 +10,7 @@ import { splitTop } from './tool-syntax.js';
  */
 
 /** Names no choice may take. `until` is reserved so a spec's `choose` and the verb read alike. */
-export const CHOICE_RESERVED:readonly string[] = ['goal', 'until'];
+const CHOICE_RESERVED:readonly string[] = ['goal', 'until'];
 
 /** The fewest choices a mind's `choose` may have, unless its `minChoices` says otherwise: models left alone write one or two. */
 export const DEFAULT_MIN_CHOICES = 3;

@@ -55,10 +55,10 @@ export function missingPart(verb:string, world:HostWorld<unknown> | undefined):W
 }
 
 /** The acting character and the thing a verb is about, where it is about one. */
-export type Found<TEntity> = { character:TEntity; target:TEntity | undefined };
+export interface Found<TEntity> { character:TEntity; target:TEntity | undefined }
 
 /** The stock world verbs' own steps, for a feature's world verb (`WorldVerbsFeature.add`). */
-export type WorldVerbTools<TEntity> = {
+export interface WorldVerbTools<TEntity> {
 	/** `verb` failed, for `reason`. */
 	fail(verb:string, reason:NamingText):ArcResult;
 	/** Whether finding failed. */
@@ -71,7 +71,7 @@ export type WorldVerbTools<TEntity> = {
 	 * is made. Undefined once made, else how it failed.
 	 */
 	take(call:RunnerCall<TEntity, Character<TEntity>>, item:string, fromID:string, found:Found<TEntity>, unseen:NamingText):Promise<ArcResult | undefined>;
-};
+}
 
 type Call<TEntity, TVerb extends StockVerbName> = RunnerCall<TEntity, Character<TEntity>, VerbArgs<StockVerbArgs<TVerb>>>;
 type Handlers<TEntity> = { [TVerb in StockVerbName]?:VerbHandler<TEntity, Character<TEntity>, VerbArgs<StockVerbArgs<TVerb>>> };

@@ -31,7 +31,7 @@ import { mapValues, uniq } from '../utils/collections.js';
  * scene's {@link SceneWorld}, and the mind thinks again on how that went while the goal is not reached, a few times at
  * most. What it is played for (a test, a benchmark, a demo) is up to whoever plays it.
  */
-export type Scenario = Scene & SceneRules & {
+export interface Scenario extends Scene, SceneRules {
 	/** What `me` is, in its persona. */
 	role?:string;
 	/** What it remembers, as a persona spec's memories. */
@@ -83,13 +83,13 @@ export type Scenario = Scene & SceneRules & {
 	 * verbs, and not a character.
 	 */
 	gamemaster?:SceneGamemaster;
-};
+}
 
 /** What a scenario's gamemaster builds over, and whom it looks from (`GamemasterSpec.vantage`): with no vantage it sees nothing. */
 export interface SceneGamemaster extends SceneWorldbuildingSpec, Pick<GamemasterSpec<string>, 'vantage'> {}
 
 /** A scenario's look-ahead tool, made on its world. */
-export type SceneSearch = { name:string; add:(director:ArcDirector<string>, world:SceneWorld)=>void };
+export interface SceneSearch { name:string; add:(director:ArcDirector<string>, world:SceneWorld)=>void }
 
 /** A look-ahead tool `name` for a scenario, its game read off the scenario's world (`searchTool`). */
 export function sceneSearch<TState>(name:string, spec:(world:SceneWorld)=>SearchSpec<string, TState>):SceneSearch {
@@ -346,7 +346,7 @@ async function inScene<T>(
 }
 
 /** How a played scenario ended: whether its goal was reached, at what second, and what `judge` read off its world then. */
-export type ScenarioEnd<T> = { done:boolean; at:number; judged:T };
+export interface ScenarioEnd<T> { done:boolean; at:number; judged:T }
 
 /** Times what a model does while a scene plays: a thought, or the scene standing still while any model is asked. */
 type Timed = <R>(work:Promise<R>)=>Promise<R>;

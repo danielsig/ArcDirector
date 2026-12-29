@@ -8,6 +8,7 @@ import { STOCK_COLLECTIVE_VERBS } from './collective-verbs.js';
 import type { OwnMindOptions } from './OwnMindFeature.js';
 import { sleep } from '../turn.js';
 import { ArcFormat } from '../mind/mind-types.js';
+import { Meet } from '../character/arc-runner.js';
 
 type Body = { id:string };
 
@@ -56,7 +57,7 @@ async function stage(options:OwnMindOptions<Body> = {}) {
 		})
 		.connect();
 	const street = director.collective('Street')!;
-	const order = (id:string, text:string):Promise<unknown> => director.character(id)!.obey(parseArc(text, director.verbs), false, street);
+	const order = (id:string, text:string):Promise<unknown> => director.character(id)!.obey(parseArc(text, director.verbs), Meet.Merge, street);
 	return { director, log, replies, street, order };
 }
 

@@ -71,7 +71,7 @@ export interface ArcResult {
 }
 
 /** An {@link ArcResult} as a save keeps it. */
-export type ArcResultJSON = Omit<ArcResult, 'reason'> & { reason?:JsonValue };
+export interface ArcResultJSON extends Omit<ArcResult, 'reason'> { reason?:JsonValue }
 
 /** `result` as a save keeps it: a reason that names anyone keeps them by id. */
 export function resultToJSON(result:ArcResult):ArcResultJSON {

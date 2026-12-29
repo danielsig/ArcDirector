@@ -13,27 +13,27 @@ import { ArcRunner, Meet, type ArcRunnerJSON, type RunnerFields, type RunnerOpti
  * `setCollective`, which carry out `character.mind = …` and `character.collective = …`. The other way, the
  * character's constructor hands its director {@link CharacterFields} (`internalsOf(character)`).
  */
-export type Wiring<TEntity = unknown> = {
+export interface Wiring<TEntity = unknown> {
 	setMind(character:Character<TEntity>, mind:Mind<TEntity> | undefined):void;
 	setCollective(character:Character<TEntity>, collective:Collective<TEntity> | undefined):void;
-};
+}
 
 /** What a character's constructor hands its director: the director's only way into its private fields. */
-export type CharacterFields<TEntity = unknown> = RunnerFields<TEntity> & {
+export interface CharacterFields<TEntity = unknown> extends RunnerFields<TEntity> {
 	/** Its own mind; undefined in a collective or when the host drives it. */
 	setMind(mind:Mind<TEntity> | undefined):void;
 	setCollective(collective:Collective<TEntity> | undefined):void;
 	/** Keep `law` itself, not a copy, so an arc it started still counts as its own after a transfer. */
 	keepLaw(law:Law):boolean;
-};
+}
 
-export type CharacterOptions<TEntity = unknown> = RunnerOptions<TEntity> & {
+export interface CharacterOptions<TEntity = unknown> extends RunnerOptions<TEntity> {
 	tags?:string[];
 	/** Settings for its own mind, kept while it belongs to a collective. */
 	mindSettings?:MindSettings;
 	/** Its own, from its director. Without one, setting `mind` or `collective` throws. */
 	wiring?:Wiring<TEntity>;
-};
+}
 
 function unwired<TEntity>():Wiring<TEntity> {
 	const fail = (character:Character<TEntity>):never => {
@@ -43,12 +43,12 @@ function unwired<TEntity>():Wiring<TEntity> {
 }
 
 /** A character's part of a save. Membership is saved on its collective. */
-export type CharacterJSON = ArcRunnerJSON & {
+export interface CharacterJSON extends ArcRunnerJSON {
 	tags:string[];
 	/** Its own mind's thinking state. Absent in a collective, or when the host drives it. */
 	mind?:MindJSON;
 	mindSettings?:MindSettings;
-};
+}
 
 /**
  * Runs arcs in the world: an NPC or a Player. It holds its persona and its tags. Its `mind` writes its
@@ -157,19 +157,19 @@ export class Character<TEntity = unknown> extends ArcRunner<TEntity> {
 
 	/**
 	 * Take `arc` as orders from whoever commands it (its collective's mind, a gamemaster): its program, replacing what
-	 * it ran, or, to `append`, after it (`ArcRunner.append`). The program it runs already goes on as it is, however it
+	 * it ran (`meet`: `Meet.Merge`, the default), or after it (`Meet.Append`, as `ArcRunner.append`). The program it runs already goes on as it is, however it
 	 * was worded this time; orders that run beside what it does, or after it, leave the orders it is under standing.
 	 * `from`: the runner that gives them, when it is not its collective: they read what that one keeps (`let`), its own
 	 * values winning a field both have, and nothing else it runs does. Its routine is no program to add to: orders replace
 	 * it, but for what runs beside it. How they end: what `arc` came to as it ran.
 	 */
-	public obey(arc:Arc, append = false, from?:ArcRunner<TEntity>):Promise<ArcResult> {
+	public obey(arc:Arc, meet:Meet = Meet.Merge, from?:ArcRunner<TEntity>):Promise<ArcResult> {
 		if (this.runs(arc)) {
 			return this.orders ?? Promise.resolve({ status: 'ok', verb: arc[0]?.verb ?? '' });
 		}
-		const joins = this.liveArc && ((append && !this.isOnRoutine) || this.takesNoBody(arc));
+		const joins = this.liveArc && ((meet === Meet.Append && !this.isOnRoutine) || this.takesNoBody(arc));
 		// Its own copy: what is appended to it later is not appended to another's.
-		const orders = this.enact(structuredClone(arc), undefined, from && { from: from.id }, append ? Meet.Append : Meet.Merge);
+		const orders = this.enact(structuredClone(arc), undefined, from && { from: from.id }, meet);
 		if (joins) {
 			return orders;
 		}

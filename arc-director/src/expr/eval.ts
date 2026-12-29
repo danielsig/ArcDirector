@@ -83,7 +83,7 @@ function keptField(id:string, name:string, ctx:EvalCtx):ExprVal | undefined {
 }
 
 /** The thing `id` is where `catalog` stands, itself too, if it is one there. */
-export function entityByID(id:string, catalog:Catalog):ExprEntity | undefined {
+function entityByID(id:string, catalog:Catalog):ExprEntity | undefined {
 	return catalog.me?.id === id ? catalog.me : catalogEntities(catalog).find((e) => e.id === id);
 }
 
@@ -464,7 +464,7 @@ function evalAst(ast:Ast, ctx:EvalCtx):ExprVal {
  * first, and its args: with an operand written last, the whole name takes it; else the name of every word takes only
  * the subject, or that of all but the last word takes the last word as its second arg. Undefined when none is a function.
  */
-export function sentenceFunction(words:readonly string[], hasObject:boolean, isFn:(name:string)=>boolean):{ name:string; lastWord?:string } | undefined {
+function sentenceFunction(words:readonly string[], hasObject:boolean, isFn:(name:string)=>boolean):{ name:string; lastWord?:string } | undefined {
 	const camel = (some:readonly string[]):string => some.map((word, i) => (i === 0 ? lowerFirst(word) : upperFirst(word))).join('');
 	if (hasObject) {
 		return isFn(camel(words)) ? { name: camel(words) } : undefined;
@@ -668,7 +668,7 @@ export function listingAll(catalog:Catalog):Catalog {
 }
 
 /** `entities` from the nearest to the one whose view `catalog` is, those with no distance last, as they came. */
-export function nearestFirst(entities:readonly ExprEntity[], catalog:Catalog):ExprEntity[] {
+function nearestFirst(entities:readonly ExprEntity[], catalog:Catalog):ExprEntity[] {
 	return sortBy(entities.map((entity) => ({ entity, d: distanceFrom(entity, catalog) ?? Infinity })), (m) => m.d).map((m) => m.entity);
 }
 
@@ -962,10 +962,10 @@ function byExtrema(args:ExprVal[], ctx:EvalCtx, beats:(k:number, best:number)=>b
 	return best;
 }
 
-export type EvalResult = {
+export interface EvalResult {
 	value:ExprVal;
 	error?:ExprError;
-};
+}
 
 /** `expr` read over `catalog`; `env` binds names of its own over the catalog's (a step's own args, in a hole). */
 export function evaluate(expr:string, catalog:Catalog, env:ReadonlyMap<string, ExprVal> = new Map()):EvalResult {

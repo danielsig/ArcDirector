@@ -3,7 +3,7 @@ import { Feature } from './Feature.js';
 import { defined } from '../utils/collections.js';
 
 /** How async watches run (`withAsyncWatches`): how often, for how long at most, and how many at once. */
-export interface AsyncWatchOptions {
+export interface AsyncWatchesOptions {
 	/** Game seconds between runs of one question, as `withIntervals` counts. Default 2. */
 	interval?:number;
 	/** Wall-clock milliseconds a run may take before it is dropped and may start again. Default 30,000. */
@@ -37,14 +37,14 @@ interface Asked {
  * is forgotten.
  */
 export class AsyncWatchesFeature<TEntity = unknown> extends Feature<TEntity> {
-	private _options:Required<AsyncWatchOptions> = { interval: 2, timeoutMs: 30_000, queue: 2 };
+	private _options:Required<AsyncWatchesOptions> = { interval: 2, timeoutMs: 30_000, queue: 2 };
 	private readonly _asked = new Map<string, Asked>();
 	private readonly _waiting:string[] = [];
 	private _running = 0;
 	/** Game time questions unread were last forgotten. */
 	private _sweptTimestamp = 0;
 
-	public configure(options:AsyncWatchOptions):this {
+	public configure(options:AsyncWatchesOptions):this {
 		this._options = { ...this._options, ...defined(options) };
 		return this;
 	}
@@ -147,10 +147,10 @@ export class AsyncWatchesFeature<TEntity = unknown> extends Feature<TEntity> {
 declare module './ArcDirector.js' {
 	interface ArcDirector<TEntity> {
 		/** {@link AsyncWatchesFeature}: `withAsyncWatches({ interval: 2, timeoutMs: 30_000, queue: 2 })`. */
-		withAsyncWatches(options?:AsyncWatchOptions):this;
+		withAsyncWatches(options?:AsyncWatchesOptions):this;
 		getAsyncWatches():AsyncWatchesFeature<TEntity> | undefined;
 	}
 }
-export function withAsyncWatches<TEntity>(this:ArcDirector<TEntity>, options:AsyncWatchOptions = {}):ArcDirector<TEntity> {
+export function withAsyncWatches<TEntity>(this:ArcDirector<TEntity>, options:AsyncWatchesOptions = {}):ArcDirector<TEntity> {
 	return this.configureFeature(AsyncWatchesFeature<TEntity>, () => new AsyncWatchesFeature<TEntity>(), (feature) => feature.configure(options));
 }

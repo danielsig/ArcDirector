@@ -85,7 +85,7 @@ function extentOf(shape:RegionShape, pointOf:(id:string)=>Vec | undefined):Exten
 }
 
 /** What a mind writes to tell whoever is in a place what it is like there, and to stop. */
-export const REGION_VERB_DEFS = {
+const REGION_VERB_DEFS = {
 	region: {
 		args: { place: 'id', text: 'text', who: 'expr?', until: 'watch?', radius: 'number?', name: 'string?' },
 		help: 'tells whoever is in a place what it is like there, while they are: region(PlaceA, "Cold, and it smells of old bone."); radius= paces round a thing people stand by rather than in (a fire, a statue); who= only those it picks, as law\'s who does; a place may have several, each with its own name= (else the place\'s), and the same name again replaces it',

@@ -2,7 +2,6 @@ import { seeded, seedAt, seedOf } from '../random.js';
 import { Heap } from '../world/Heap.js';
 import { hasTravel, Side, Travel } from '../world/worldbuilding-types.js';
 import { pairOf, unpair } from '../world/pairing.js';
-import type { RouteWorld } from '../world/route.js';
 import { distance } from '../world/vec.js';
 import type { Vec } from '../world/world-types.js';
 import { type BorderLine, type GridKind, type LaidLine, type LandArea, type LandKind, type LandLot, type LandOptions, type LandSample, type LandSite, type LandZone, type LineKind, type ZoneSpec } from './land-types.js';
@@ -41,7 +40,7 @@ interface LotSpan {
  * holding its sites or points, over cells no other zone holds, and read through a warp, so borders bend. A grid kind
  * fills its zone with streets and lots by whole-number division, kept nowhere. Lines are laid between places
  * ({@link lines}), one that carries walkers along the streets of each grid zone it runs into, and borders run round
- * zones ({@link borders}), all drawn by the host; {@link routes} is a coarse way over it all. A grid kind's `fill` puts
+ * zones ({@link borders}), all drawn by the host. A grid kind's `fill` puts
  * a thing of its own on each lot, picked by the seed, and its `square` one on the lot by its site, but on the lots
  * built on by hand ({@link setHandBuilt}) and those a line runs over: what stands there is generated from the plan,
  * never laid out step by step.
@@ -144,49 +143,6 @@ export class LandPlan {
 	/** The points of a line over `sites`, in order, bent by the warp as borders are. */
 	public pointsThrough(sites:readonly number[]):Vec[] {
 		return this.bent(sites.map((id) => this.pointOf(id)));
-	}
-
-	/**
-	 * The plan as a coarse route graph, as it stands now: a point at each cell, its neighbors the cells whose sites the
-	 * line between crosses no third cell (so a step never cuts a corner of a zone it does not border) and those a line
-	 * that carries walkers steps to, over `[x, y]` paces. Cells, not paces, so a search's 4,096 points reach across a
-	 * city. A step across a zone's border or a line that stops walkers is shut but along a line that carries them; a step
-	 * up or down costs a pitch for each level squared. Any point is a start: it steps to its own cell and those beside.
-	 * Beside a host's own routes, never in place of them.
-	 */
-	public routes():RouteWorld<unknown> {
-		const walked = this.walkedSteps();
-		const shut = this.laid().filter((line) => hasTravel(this._lineKinds[line.kind]?.stops, Travel.Walk)).flatMap((line) => line.points.slice(1).map((point, k) => [line.points[k], point]));
-		const cells = new Map<string, number>();
-		const pointOf = (cell:number):Vec => {
-			const point = this.bent([this._cells.siteOf(cell)])[0];
-			cells.set(String(point), cell);
-			return point;
-		};
-		const cellOf = (point:Vec):number => cells.get(String(point)) ?? this.cellUnder(point.slice(0, 2).map(Math.floor));
-		const beside = (cell:number):number[] => {
-			const [i, j] = unpair(cell);
-			const site = this._cells.siteOf(cell);
-			const clear = [-1, 0, 1].flatMap((dj) => [-1, 0, 1].map((di) => pairOf(i + di, j + dj))).filter((other) => {
-				const mid = this._cells.siteOf(other).map((v, k) => (v + site[k]) / 2);
-				return other !== cell && [cell, other].includes(this._cells.cellAt(mid));
-			});
-			return uniq([...clear, ...walked.get(cell) ?? []]);
-		};
-		return {
-			getNeighbors: (point) => {
-				const cell = cells.get(String(point));
-				return (cell === undefined ? [cellOf(point), ...beside(cellOf(point))] : beside(cell)).map(pointOf);
-			},
-			getPassage: (who, from, to) => {
-				const [a, b] = [cellOf(from), cellOf(to)];
-				const isWalked = a === b || !!walked.get(a)?.has(b);
-				if (!isWalked && (this.isBorderBetween(a, b) || shut.some(([c, d]) => crosses(from, to, c, d)))) {
-					return undefined;
-				}
-				return { weight: 1 + (this._cells.pitch * (this.heightOf(b) - this.heightOf(a)) ** 2) / Math.max(1, distance(from, to)) };
-			},
-		};
 	}
 
 	/**

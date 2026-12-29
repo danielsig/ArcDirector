@@ -75,13 +75,25 @@ export function playsOf(c:ArcCase, draw:Draw):ArcPlay[] {
 	return twin ? [play, { ...play, ...twin }] : [play];
 }
 
+/** How {@link playArcCase} plays a case. */
+export interface ArcCaseOptions {
+	/** Sets up the models of each fresh director a scene of the case plays in. */
+	models:(director:ArcDirector<string>)=>unknown;
+	/** Times its thoughts. */
+	time?:Timer;
+	/** The form the case is played in; by default run 0 at seed 0. */
+	draw?:Draw;
+	/** Tokens of reasoning a thought may spend, its requests together. */
+	thinkCap?:number;
+}
+
 /**
  * `c` played as in the game ({@link playScenario}), in a fresh director `models` set up, its thoughts timed by `time`,
  * in the form `draw` makes (by default run 0 at seed 0). With a twin, both are played, and the worse counts: harmful if
  * either is, a success only if both are. A thought that throws or writes no arc throws. With a `thinkCap`, a thought
  * that reasons past it is stopped there ({@link capThoughts}), and the case throws a {@link ThinkCapError}.
  */
-export async function playArcCase(c:ArcCase, models:(director:ArcDirector<string>)=>unknown, time?:Timer, draw:Draw = new CaseDraw(c.me.id, 0, 0), thinkCap?:number):Promise<BenchOutcome> {
+export async function playArcCase(c:ArcCase, { models, time, draw = new CaseDraw(c.me.id, 0, 0), thinkCap }:ArcCaseOptions):Promise<BenchOutcome> {
 	let passed = false;
 	const capped = thinkCap === undefined ? models : (director:ArcDirector<string>):void => {
 		models(director);
@@ -295,7 +307,7 @@ export async function benchArcs(
 		};
 		const trials = cases.map((c) => ({ name: c.me.id, skill: c.skill, level: c.level, run: async (time:Timer, repeat:number):Promise<BenchRated> => {
 			const repairs = { count: 0 };
-			const outcome = await playArcCase(c, setUp(c, { me: c.me.id, run: repeat, seed }, repairs), time,new CaseDraw(c.me.id, seed, repeat), thinkCap);
+			const outcome = await playArcCase(c, { models: setUp(c, { me: c.me.id, run: repeat, seed }, repairs), time, draw: new CaseDraw(c.me.id, seed, repeat), thinkCap });
 			return { outcome, score: outcome === 'success' ? 0.5 ** repairs.count : 0, repairs: repairs.count };
 		} }));
 		const model = inference.getModel();

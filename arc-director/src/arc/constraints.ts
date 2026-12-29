@@ -5,17 +5,17 @@ import type { VerbSpec } from './stock-verbs.js';
 import { uniq } from '../utils/collections.js';
 
 /** A rule on one arg the fields of {@link ArgConstraint} cannot say. */
-export type ArgCheck = {
+export interface ArgCheck {
 	/** Why `value` breaks it, or `undefined` when it is met. */
 	check:(value:StepArg)=>string | undefined;
 	/** Its words in the verb's help line. */
 	help?:string;
 	/** Merged into the arg's reply schema, to enforce it there too; it must accept every value `check` does. */
 	schema?:JsonSchema;
-};
+}
 
 /** What one arg may hold beyond its kind. Declarations only narrow: where several apply, an arg holds what all of them allow. */
-export type ArgConstraint = {
+export interface ArgConstraint {
 	/** `id`, `string`, `text`: the names it may be. */
 	names?:readonly string[];
 	/** `number` */
@@ -39,7 +39,7 @@ export type ArgConstraint = {
 	syntax?:'expr';
 	/** Rules of the host's own; every one runs. */
 	custom?:readonly ArgCheck[];
-};
+}
 
 /**
  * A verb's arg: the one at fault (`wait.until`), or where a step is, the nearest enclosing verb and its arc arg
@@ -65,14 +65,15 @@ const MEET:Meet = {
 
 /** `a` narrowed by `b`, in any order: lists intersect, `not` and `custom` join, the tighter bound wins. */
 export function meet<T extends ArgConstraint>(a:T, b:ArgConstraint | undefined):T {
-	const out:{ [key:string]:unknown } = { ...a };
+	const met:{ [key:string]:unknown } = {};
 	for (const [key, value] of Object.entries(b ?? {})) {
 		const rule = MEET[key as keyof Meet] as ((x:unknown, y:unknown)=>unknown) | undefined;
+		const was:unknown = a[key as keyof ArgConstraint];
 		if (value !== undefined) {
-			out[key] = out[key] === undefined || !rule ? value : rule(out[key], value);
+			met[key] = was === undefined || !rule ? value : rule(was, value);
 		}
 	}
-	return out as T;
+	return { ...a, ...met };
 }
 
 function matches(key:string, path:ArgPath):boolean {

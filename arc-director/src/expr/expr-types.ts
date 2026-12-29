@@ -166,11 +166,11 @@ export interface Catalog {
 	kept?:{ readonly [key:string]:{ readonly [key:string]:Scalar } };
 }
 
-export type EvalCtx = {
+export interface EvalCtx {
 	catalog:Catalog;
 	env:Map<string, ExprVal>;
 	nodes:number;
-};
+}
 
 export class SampleCache {
 	private _dist = new Map<string, number>();

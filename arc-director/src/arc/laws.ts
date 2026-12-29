@@ -7,20 +7,20 @@ import type { VerbRegistry } from './stock-verbs.js';
  * A standing reaction of a runner, until `unlaw`: when `watch` becomes true for a character it reaches, that character
  * drops what it is doing and runs `arc` to its end. Its `times` and `until` count for each character on its own.
  */
-export type Law = Reaction & {
+export interface Law extends Reaction {
 	name:string;
 	who:string;
 	pinned?:boolean;
 	/** How far it has got for each character it has reached, by id. Only with `times` or `until`. */
 	progress?:{ [key:string]:ReactionProgress };
-};
+}
 
-export type LawSpec = Omit<Reaction, 'arc'> & {
+export interface LawSpec extends Omit<Reaction, 'arc'> {
 	name?:string;
 	who?:string;
 	arc:Arc | string;
 	pinned?:boolean;
-};
+}
 
 /** Most laws per group: a collective's own laws, and each member's. */
 export const DEFAULT_MAX_LAWS = 8;
