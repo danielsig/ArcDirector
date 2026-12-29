@@ -2258,6 +2258,43 @@ describe('HttpProvider grammar', () => {
 		assert.equal(bodies[0].grammar, `root ::= reply\n${GRAMMAR}`);
 	});
 
+	it('asks again without each part the server turns down, apart from its retries of a failure that may pass', async () => {
+		const bodies:{ [key:string]:unknown }[] = [];
+		let busy = 2;
+		const fetch:typeof globalThis.fetch = async (input, init) => {
+			const body = JSON.parse(String(init?.body)) as { [key:string]:unknown };
+			bodies.push(body);
+			const refuse = (message:string):Response => new Response(JSON.stringify({ error: { message } }), { status: 400 });
+			if (body.stream) {
+				return refuse('stream is not supported');
+			}
+			if ('grammar' in body) {
+				return refuse('failed to parse grammar');
+			}
+			if ('reasoning' in body || 'reasoning_effort' in body) {
+				return refuse('reasoning is not supported');
+			}
+			if (busy > 0) {
+				busy -= 1;
+				return new Response('busy', { status: 503 });
+			}
+			return new Response(JSON.stringify({ choices: [{ message: { content: 'wait()' } }] }), { status: 200 });
+		};
+		const provider = new HttpProvider({ baseURL: 'http://127.0.0.1:9/v1', fetch, grammarField: 'grammar' });
+		const res = await provider.chat({ model: 'gemma-4-12b', messages: [{ role: 'user', content: 'go' }], grammar: GRAMMAR });
+		assert.equal(res.content, 'wait()');
+		assert.ok(bodies.length >= 5, `${bodies.length} requests, two of them retries`);
+	});
+
+	it('sends no reasoning prefill after the messages of a turn held to a grammar, which could not accept it', async () => {
+		const model = idWithReasoningOff(ReasoningOff.NoThink);
+		const held = await captureBody({ grammarField: 'grammar' }, model, undefined, { grammar: GRAMMAR });
+		const free = await captureBody({ grammarField: 'grammar' }, model);
+		assert.equal(typeof held.grammar, 'string');
+		const last = [held, free].map((body) => (body.messages as { role:string }[]).at(-1)?.role);
+		assert.deepEqual(last, ['user', 'assistant']);
+	});
+
 	it('takes no grammar for a model whose reasoning cannot be held and that reasons however it is asked', async () => {
 		const provider = new HttpProvider({
 			baseURL: 'http://127.0.0.1:9/v1',

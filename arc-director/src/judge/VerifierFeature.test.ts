@@ -219,6 +219,16 @@ describe('VerifierFeature', () => {
 		assert.deepEqual(director.getWorldbuilding()!.getHistory(), []);
 	});
 
+	it('checks again after a revert of a commit there is not, as after no verdict', async () => {
+		const { gamemaster, checked, told, log, applied, settle } = await meadow(['{"steps":[{"verb":"revert","commit":9,"why":"start over"}]}', '{"steps":[{"verb":"approve"}]}'], {}, true);
+		await gamemaster.mind.thinkNow();
+		await settle(() => log.verdicts.length > 0);
+		assert.equal(checked.length, 2);
+		assert.deepEqual(applied, []);
+		assert.deepEqual(told, []);
+		assert.deepEqual(log.verdicts.map(({ met, round }) => ({ met, round })), [{ met: true, round: 2 }]);
+	});
+
 	it('sees and takes back only the commits of the task at hand, not what was built for one before', async () => {
 		const revert = (commit:number):string => `{"steps":[{"verb":"revert","commit":${commit},"why":"nobody asked for it"}]}`;
 		const { director, gamemaster, checked, told, log, applied, settle } = await meadow(['{"steps":[{"verb":"approve"}]}', revert(1), revert(2)], {}, true, 0, ['spawn(Bench, from=Well, distance=3)', 'spawn(Bench, from=Well, distance=6)']);

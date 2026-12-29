@@ -459,6 +459,9 @@ export class RelaysFeature<TEntity = unknown> extends Feature<TEntity> {
 		this._recordings.clear();
 		this._playing.clear();
 		this._footage.clear();
+		// What minds made is made again by the journal that keeps it (`withWorldbuilding`), as the save had it.
+		this.remove(...this._written);
+		this._written.clear();
 		if (!isRecord(json)) {
 			return;
 		}

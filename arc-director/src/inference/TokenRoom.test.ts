@@ -42,4 +42,22 @@ describe('TokenRoom', () => {
 		await assert.rejects(first, /lost/);
 		assert.equal(await last, 'ran');
 	});
+
+	it('drops at once one whose signal was aborted before it had to wait', async () => {
+		const room = new TokenRoom();
+		let end = ():void => {};
+		const first = room.run(100, 90, () => new Promise<void>((resolve) => {
+			end = resolve;
+		}));
+		const abort = new AbortController();
+		abort.abort(new Error('dropped'));
+		let isDropped = false;
+		const dropped = room.run(100, 90, async () => 'ran', abort.signal).catch(() => {
+			isDropped = true;
+		});
+		await nextTurn();
+		assert.equal(isDropped, true);
+		end();
+		await Promise.all([first, dropped]);
+	});
 });

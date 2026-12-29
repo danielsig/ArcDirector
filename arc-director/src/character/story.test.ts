@@ -230,6 +230,34 @@ describe('stories', () => {
 		assert.equal(yes.quests.getStanding('Test').Raid.ending, 'done', 'a yes begins it, and with no endings it ends as it begins');
 	});
 
+	it('asks a gate\'s judge again after a load made while it was deciding, with no new roll of its chance', async () => {
+		const raid = oneThread({ starts: [{ name: 'cruel', when: 'flag("camp")', chance: 0.5, judge: 'Has the Player been cruel?' }] });
+		let saves = 0;
+		for (const seed of range(1, 9)) {
+			const first = await game();
+			first.quests.addStory(raid).startStory('Test', { seed });
+			first.flags.add('camp');
+			const tries = first.quests.getStanding('Test').Raid.quest!.tries!;
+			// Ticked with no wait between, so the judge has not answered as the game is saved.
+			for (let i = 0; i < 3 && tries.judged === undefined; i++) {
+				first.director.tick(1);
+			}
+			if (tries.judged === undefined) {
+				continue;
+			}
+			saves++;
+			const saved = JSON.parse(JSON.stringify(first.director.toJSON()));
+			const second = await game();
+			second.quests.addStory(raid);
+			second.director.load(saved);
+			second.flags.add('camp');
+			await second.pass(3);
+			assert.equal(second.asked.length, 1, `seed ${seed}: its judge is asked again`);
+			assert.equal(second.quests.getStanding('Test').Raid.ending, 'done', `seed ${seed}: and its yes begins it`);
+		}
+		assert.ok(saves > 0, 'a seed whose chance passed');
+	});
+
 	it('keeps where its threads stand in a save, and a newer file over it changes only what has not begun', async () => {
 		const first = await game();
 		const tavern = storyFile('the-long-road');

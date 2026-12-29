@@ -171,6 +171,33 @@ describe('browser', () => {
 		assert.equal(contextToLoad(2048, 16), 16 * 256, 'a block each at least');
 	});
 
+	it('answers 400 with its message what the engine turns down, so the caller asks again without a grammar', async () => {
+		const { wllama, asked } = fakeWllama([{ content: 'wait()' }]);
+		const answer = wllama.createChatCompletion;
+		wllama.createChatCompletion = async (params) => {
+			if (params['grammar'] !== undefined) {
+				asked.push(params);
+				throw new Error('failed to parse grammar');
+			}
+			return answer(params);
+		};
+		const provider = new HttpProvider({ baseURL: 'http://browser.invalid/v1', fetch: inPageFetch(() => Promise.resolve(wllama)), grammarField: 'grammar' });
+		const res = await provider.chat({ model: 'gemma', messages: [{ role: 'user', content: 'go' }], grammar: 'reply ::= "wait()"' });
+		assert.equal(res.content, 'wait()');
+		assert.equal(res.grammarRefused, 'failed to parse grammar');
+		assert.deepEqual(asked.map((params) => 'grammar' in params), [true, false]);
+	});
+
+	it('rejects a chat aborted while the engine answers', async () => {
+		const { wllama } = fakeWllama([]);
+		const stop = new AbortController();
+		wllama.createChatCompletion = async () => {
+			stop.abort();
+			throw new Error('aborted');
+		};
+		await assert.rejects(inPageFetch(() => Promise.resolve(wllama))('http://browser.invalid/v1/chat/completions', { method: 'POST', body: '{}', signal: stop.signal }));
+	});
+
 	it('is not found at any other path, as on a server without it', async () => {
 		const res = await inPageFetch(() => Promise.resolve(fakeWllama([]).wllama))('http://browser.invalid/api/v1/models', { method: 'GET' });
 		assert.equal(res.status, 404);

@@ -1,6 +1,6 @@
 import type { JsonSchema } from '../json.js';
 import { QUERY_NAMES, QUERY_PREFIXES } from './arc-parse.js';
-import { DEFAULT_MIN_CHOICES, type ChoiceCount } from './choose.js';
+import { choiceRange, DEFAULT_MIN_CHOICES, type ChoiceCount } from './choose.js';
 import { constraintAt, within, type ArgPath } from './constraints.js';
 import { argBase, argKinds, CHOOSE_VERB, IF_VERB, WHILE_ARG, type VerbRegistry, type VerbSpec } from './stock-verbs.js';
 import { DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE } from './validate.js';
@@ -123,6 +123,7 @@ function braced(seq:string):string {
  * it sees.
  */
 export function replyGrammar(catalog:VerbRegistry, tools:{ [name:string]:JsonSchema } = {}, explicitThinkAllowedInside:readonly ArgPath[] = DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, choiceCount:ChoiceCount = { min: DEFAULT_MIN_CHOICES }):string {
+	const choices = choiceRange(choiceCount);
 	const rules = new Map<string, string>();
 	const specs = catalog.list();
 	const think = catalog.get('think');
@@ -219,9 +220,9 @@ export function replyGrammar(catalog:VerbRegistry, tools:{ [name:string]:JsonSch
 	const chooseRule = ():string => {
 		const isThought = thinksIn(`${CHOOSE_VERB}.arc`);
 		const stmt = isThought ? 'tstmt' : 'stmt';
-		const min = Math.max(1, Math.min(choiceCount.min, choiceCount.max ?? Infinity));
+		const { min, max } = choices;
 		// A server expands a bounded repeat rule by rule: past a handful, the validator holds the most.
-		const more = choiceCount.max === undefined || choiceCount.max > 16 ? `{${min - 1},}` : `{${min - 1},${choiceCount.max - 1}}`;
+		const more = max === undefined || max > 16 ? `{${min - 1},}` : `{${min - 1},${max - 1}}`;
 		rules.set('choice', `(name ":" sp)? (${braced(isThought ? 'tseq' : 'seq')} | ${stmt} (sp ("&&" | "||") gap ${stmt})*)`);
 		return `"choose" ("(" sp string sp ")")? sp "{" gap choice ((sp ";" gap | nl) choice)${more} gap "}"`;
 	};

@@ -125,7 +125,7 @@ export class SeemsFeature<TEntity = unknown> extends Feature<TEntity> {
 			const o = look.objects.find((object) => object.id === id);
 			return o ? [`${name}: seen ${sightTier(o.clarity) === 'clear' ? 'clearly' : sightTier(o.clarity) === 'dim' ? 'dimly' : 'vaguely'}, ${Math.round(distance(o.point, look.self.point))} paces away`] : [];
 		}) : [];
-		const memories = recall && mind ? (await Promise.all(named.map(({ name }) => mind.memory.recall({ query: name, k: RECALLED })))).flat() : [];
+		const memories = recall && mind ? (await Promise.all(named.map(({ id }) => mind.memory.recalledFor((name) => name(id), RECALLED)))).flat() : [];
 		return {
 			examine: said.length > 0 ? `What they are:\n${said.join('\n')}` : undefined,
 			sight: seen.length > 0 ? `What you see:\n${seen.join('\n')}` : undefined,

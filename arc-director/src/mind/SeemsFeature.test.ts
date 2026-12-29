@@ -109,6 +109,19 @@ describe('seems', () => {
 		assert.doesNotMatch(asked(requests[0]), /stole/);
 	});
 
+	it('reads the memories it shows without using them, so they fade as before', async () => {
+		const requests:ChatRequest[] = [];
+		const director = await trio(requests);
+		await director.character('Ann')!.mind!.memory.remember('Bram owes me three gold.', [], 0);
+		const usedAt = ():(number | undefined)[] => director.character('Ann')!.persona.memory.all().map((record) => record.usedAt);
+		const before = usedAt();
+		director.tick(60);
+		director.isMet('Ann', 'seems("Bram is honest")');
+		await sleep(20);
+		assert.match(asked(requests[0]), /owes/);
+		assert.deepEqual(usedAt(), before);
+	});
+
 	it('takes a game\'s own sections after its defaults, and its switches', async () => {
 		const requests:ChatRequest[] = [];
 		const director = await trio(requests);

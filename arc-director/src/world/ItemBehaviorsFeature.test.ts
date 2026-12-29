@@ -11,7 +11,7 @@ import { internalsOf } from '../internals.js';
 import type { Inventory, ItemRow } from '../perception/carrying.js';
 import { OPEN_WORLD } from '../testing/open-world.js';
 import { sleep } from '../turn.js';
-import { checkDeal } from './deal.js';
+import { checkDeal, pay } from './deal.js';
 import { isSameState } from './item-state.js';
 import type { ItemBehavior, ItemKinds } from './ItemBehaviorsFeature.js';
 import { TransferKind, type HostWorld } from './world-types.js';
@@ -380,6 +380,17 @@ ${NOTHING_ELSE}`);
 ${NOTHING_ELSE}`, 'a later Arc means any of the type');
 	});
 
+	it('counts a rated value of a copy made from nothing from when it is made', async () => {
+		const flask:ItemBehavior = { state: { remaining: { start: 1, min: 0, rate: -0.02 } }, effects: {} };
+		const bags:Bags = {};
+		const { director } = await hall({ Flask: flask }, {}, bags);
+		director.tick(60);
+		assert.equal(pay(director, [{ to: 'Mira', give: { Flask: 1 } }]).ok, true);
+		assert.deepEqual(bags.Mira[0].state, { at: director.time });
+		director.tick(10);
+		assert.equal(round(Number(director.getItemBehaviors()!.stateNow('Flask', bags.Mira[0].state).remaining), 2), 0.8);
+	});
+
 	it('consumes a copy that ran out unseen when it is next read', async () => {
 		const flask:ItemBehavior = { state: { remaining: { start: 1, min: 0, rate: -0.02 } }, effects: {} };
 		const bags:Bags = { Mira: [row('Flask', 1, { at: 0 })] };
@@ -544,6 +555,15 @@ describe('the gamemaster\'s item', () => {
 		await run('Mira', 'use(HexDraught)');
 		assert.deepEqual(log, [`Mira uses ${big}`, 'Mira hurt 1']);
 		assert.match(String(carrying('Mira')), /^Pockets: HexDraught \(use: hurts you\), BigDraught \(half left; drink to heal\)$/m);
+	});
+
+	it('keeps the values a type declares, given effects with or without like', async () => {
+		const lantern:ItemBehavior = { state: { oil: { start: 1, min: 0, max: 1, rate: -0.01 } }, effects: {} };
+		const { director, run } = await hall({ Lantern: lantern }, {}, { Mira: [] }, smithy(new Set(['Lantern'])));
+		assert.equal((await run('Gamemaster', 'item(Lantern) {\n\teffect(use.item) {\n\t\tlet item.oil = item.oil + 0.5\n\t}\n}')).status, 'ok');
+		assert.equal((await run('Gamemaster', 'item(BigLantern, like=Lantern) {\n\teffect(use.item) {\n\t\tlet item.oil = 1\n\t}\n}')).status, 'ok');
+		const behaviors = director.getItemBehaviors()!;
+		assert.deepEqual([behaviors.stateNow('Lantern').oil, behaviors.stateNow('BigLantern').oil], [1, 1]);
 	});
 
 	it('keeps the values its effects set on each copy, starting at 0', async () => {

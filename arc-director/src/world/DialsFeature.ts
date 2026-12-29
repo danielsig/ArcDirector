@@ -10,9 +10,9 @@ import { Feature, type PromptPart, type WatchKernels } from '../director/Feature
 import type { Registry } from '../director/Registry.js';
 import { scalarVal } from '../expr/eval.js';
 import type { ExprVal } from '../expr/expr-types.js';
-import type { Scalar } from '../json.js';
+import { isRecord, type JsonValue, type Scalar } from '../json.js';
 import type { Mind } from '../mind/mind.js';
-import { rethinkDial } from './rethink-dial.js';
+import { rethinkDial, type RethinkDial, type RethinkPace } from './rethink-dial.js';
 import { parseValue, valueTakes, type ValueSpec } from './value-spec.js';
 import { screenOnly } from './ThingValues.js';
 import type { Made } from './worldbuilding-types.js';
@@ -40,6 +40,11 @@ export interface Dial<T = Scalar> extends ValueSpec<T> {
 	hint?:string;
 }
 
+/** `DialsFeature`'s part of a save: the `rethink` pace set for all. */
+export interface DialsJSON {
+	rethink:RethinkPace;
+}
+
 /** Most values of their own a dial's row lists by name; past it, it counts them. */
 const FEW_OWN = 5;
 
@@ -48,13 +53,19 @@ const FEW_OWN = 5;
  * lists that dial (`Kit.dials`), and reads in a section of rows of their own, each with its value now, and by name in
  * its watches (`if (wolf_hp > 50)`), where no other feature's binding nor watch may share its name. On a director with
  * it, the library's `rethink` ({@link rethinkDial}) is one of them unless the game gives one of that name. Every feature
- * hears each setting and how to take it back ({@link Feature.changeMade}): world-building journals a builder's.
+ * hears each setting and how to take it back ({@link Feature.changeMade}): world-building journals a builder's. A save
+ * keeps the `rethink` it gives as set for all.
  */
 export class DialsFeature<TEntity = unknown> extends Feature<TEntity> {
+	public override readonly saveKey = 'dials';
+	/** The library's `rethink`, while no dial of the game's has its name. */
+	private _rethink:RethinkDial | undefined;
+
 	public override install():void {
 		const dials = this.director.dials;
 		if (!dials.has('rethink')) {
-			dials.add('rethink', rethinkDial(this.director));
+			this._rethink = rethinkDial(this.director);
+			dials.add('rethink', this._rethink);
 		}
 		this.director.withVerbs((v) => v.add(TUNE_VERB, {
 			args: { dial: 'string', to: 'scalar', for: 'id?', on: 'id?' },
@@ -62,6 +73,18 @@ export class DialsFeature<TEntity = unknown> extends Feature<TEntity> {
 			channels: Channel.None,
 			handler: (call) => this.run(call),
 		}));
+	}
+
+	/** The `rethink` pace set for all, when one was. */
+	public override toJSON():DialsJSON | undefined {
+		const rethink = this._rethink?.toJSON();
+		return rethink === undefined ? undefined : { rethink };
+	}
+
+	/** The `rethink` pace for all a save held, or the game's own back. */
+	public override load(json:JsonValue | undefined):void {
+		const rethink = isRecord(json) ? json.rethink : undefined;
+		this._rethink?.load(typeof rethink === 'number' || rethink === 'default' ? rethink : undefined);
 	}
 
 	/**

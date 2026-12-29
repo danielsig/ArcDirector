@@ -229,7 +229,7 @@ export class RegionsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const nameOf = (value:ExprVal | undefined):string => (value?.kind === 'string' ? value.value : value?.kind === 'entity' ? value.value.id : '');
 		return {
 			// A thing of the world keeps its name: `isInRegion` reads a region named as it by that thing too.
-			lookup: (name) => (this._regions.has(name) && this.director.world?.find(name) === undefined ? { kind: 'string', value: name } : undefined),
+			lookup: (name) => ((this._regions.has(name) || this._regions.has(WRITTEN + name)) && this.director.world?.find(name) === undefined ? { kind: 'string', value: name } : undefined),
 			functions: { isInRegion: (args) => {
 				const [who, named] = args.length > 1 ? args : [undefined, args[0]];
 				const name = nameOf(named);

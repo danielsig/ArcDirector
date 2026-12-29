@@ -36,4 +36,10 @@ describe('tool syntax leaked into Arc text', () => {
 		assert.equal(read(plain), same);
 		assert.equal(parseArcText('say("call: arc: go_to{target:Well}")', verbs())[0].args.text, 'call: arc: go_to{target:Well}');
 	});
+
+	it('keeps a choice named call or arc as its name, and still reads a lead-in in any other block', () => {
+		const [choose] = parseArcText('choose("x") {\n\tcall: wait(1)\n\tarc: wait(2)\n\tb: {\n\t\tcall: wait(3)\n\t}\n}', verbs());
+		assert.deepEqual(Object.keys(choose.args), ['goal', 'call', 'arc', 'b']);
+		assert.equal(read('loop {\n\tcall: say("hi")\n}'), read('loop {\n\tsay("hi")\n}'));
+	});
 });

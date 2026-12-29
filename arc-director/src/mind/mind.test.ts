@@ -480,6 +480,29 @@ describe('Agent', () => {
 		assert.deepEqual(await memory.recall({ query: 'Reaver1 key well', k: 2 }), [best, long], 'a k it is called with caps the rows');
 	});
 
+	it('fits recall by letters best first, then shows what fit newest first, so an older best one always shows', async () => {
+		const agent = soloCharacter<Body>({
+			id: 'Brannoc',
+			identity: { role: 'knight' },
+			goals: [{ text: 'Win.' }],
+			provider: new FakeProvider(() => ({ content: 'wait(1)', toolCalls: [] })),
+			...stockVerbs(),
+			tools: {},
+			body: () => ({ paragraph: '' }),
+			model: 'fake',
+		});
+		const memory = agent.mind!.memory;
+		await memory.remember('Reaver1 hid the key under the well.', [], 0);
+		await memory.remember('Reaver1 sleeps by the key.', [], 10);
+		await memory.remember('Reaver1 walked by.', [], 20);
+		const recalled = async (letters:number):Promise<string[]> => {
+			agent.mind!.settings.recallLetters = letters;
+			return (await memory.recall({ query: 'Reaver1 key well' })).map((line) => line.replace(/^.*?: /, ''));
+		};
+		assert.deepEqual(await recalled(1), ['Reaver1 hid the key under the well.'], 'the best, though older');
+		assert.deepEqual(await recalled(1000), ['Reaver1 walked by.', 'Reaver1 sleeps by the key.', 'Reaver1 hid the key under the well.'], 'newest first');
+	});
+
 	it('says its last result once, as Last verb result, not again among the recent lines', async () => {
 		const users:string[] = [];
 		const agent = soloCharacter<Body>({

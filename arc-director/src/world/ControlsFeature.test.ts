@@ -1105,6 +1105,24 @@ describe('ControlsFeature\'s screen panels', () => {
 		director.dispose();
 	});
 
+	it('puts the game\'s own panels back as a save loads, where a mind moved, replaced or removed them since', async () => {
+		const { director, run } = await smithy({}, SMITHY);
+		const controls = director.getControls()!;
+		controls.addPanel({ name: 'Status', at: 'center', rows: [{ kind: 'label', args: { text: 'Hello' } }] });
+		controls.addPanel({ on: 'Forge', rows: [{ kind: 'slider', name: 'heat', min: 0, max: 10 }] });
+		const saved = JSON.parse(JSON.stringify(director.toJSON()));
+		assert.equal((await run('Gamemaster', 'add_ui(Status, at=top_left)')).status, 'ok');
+		assert.equal((await run('Gamemaster', 'add_control(Forge) {\n\tbutton(Stoke) {\n\t\tsay("Hot")\n\t}\n}')).status, 'ok');
+		director.load(saved);
+		assert.deepEqual(controls.getScreen('Bram').map(({ panel }) => [panel.name, panel.at]), [['Status', 'center']]);
+		assert.deepEqual(controls.getPanel('Forge')?.rows.map((row) => row.name), ['heat']);
+		assert.equal((await run('Gamemaster', 'operate(Forge, heat, to=4)')).status, 'ok');
+		assert.equal((await run('Gamemaster', 'remove_control(Forge)')).status, 'ok');
+		director.load(saved);
+		assert.deepEqual(controls.getPanel('Forge')?.rows.map((row) => row.name), ['heat']);
+		director.dispose();
+	});
+
 	it('refuses a panel named after a thing or the screen, a spot there is none of, and a law row, which stands only on a thing', async () => {
 		const { director, run } = await smithy({ spots: ['sidebar'] }, SMITHY);
 		assert.equal(reason(await run('Gamemaster', 'add_ui(Forge, at=center) {\n\tlabel("Hot")\n}')), 'Forge is taken: give the panel a name of its own');

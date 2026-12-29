@@ -282,6 +282,9 @@ describe('replyGrammar', () => {
 		const held = new Gbnf(replyGrammar(catalog(), {}, DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, { min: 3, max: 4 }));
 		const choose = (n:number):string => `choose("hold") {\n${['wait()', 'go_to(Keep)', 'follow(Bram)', 'flee(Wolf)', 'say("Run")'].slice(0, n).map((step, i) => `\tc${i}: ${step}`).join('\n')}\n}`;
 		assert.deepEqual([2, 3, 4, 5].map((n) => held.matches(choose(n))), [false, true, true, false]);
+		const fewer = new Gbnf(replyGrammar(catalog(), {}, DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, { min: 3, max: 2 }));
+		assert.deepEqual([1, 2, 3].map((n) => fewer.matches(choose(n))), [false, true, false], 'the most wins over the fewest');
+		assert.throws(() => replyGrammar(catalog(), {}, DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, { min: 3, max: 0 }), /one choice or more/);
 	});
 
 	it('keeps a block\'s parts to that block, and a program a button runs as the root does', () => {

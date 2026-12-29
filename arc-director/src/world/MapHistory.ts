@@ -10,11 +10,11 @@ export interface MapValues {
 	readonly [key:string]:JsonValue;
 }
 
-/** One commit: each key it knows, by its value written out, and the journal's length and what was done when it was made. */
+/** One commit: each key whose value differs from before its first change, written out, and the newest build step and what was done when it was made. */
 interface Commit {
 	keys:Map<string, string>;
-	/** How many steps the build journal held. */
-	journal:number;
+	/** The serial of the newest build step made by then; 0 for none. */
+	step:number;
 	/** What its steps did, as a builder's conversation says it. */
 	acts:readonly string[];
 }
@@ -23,7 +23,7 @@ interface Commit {
 export interface MapHistoryJSON {
 	/** The value each key had before it first changed, written out. */
 	base:{ [key:string]:string };
-	commits:{ number:number; keys:{ [key:string]:string }; journal:number; acts:string[] }[];
+	commits:{ number:number; keys:{ [key:string]:string }; step:number; acts:string[] }[];
 	/** The number the next commit gets. */
 	next:number;
 	/** Whether a commit has gone for the kept number. */
@@ -33,7 +33,8 @@ export interface MapHistoryJSON {
 /**
  * The map's history, as a version control system keeps one: each commit is which key has which value, kept once by the
  * value written out and shared with the commits that did not change it. A key's value before its first change is what
- * every earlier commit had. Going back to a commit gives the keys that differ from now, with the values they had then.
+ * every earlier commit had, and a commit keeps only the keys that differ from it, so a thing made and taken away again is
+ * forgotten. Going back to a commit gives the keys that differ from now, with the values they had then.
  * Each commit stands alone, so dropping the oldest drops what only it held.
  */
 export class MapHistory {
@@ -42,11 +43,11 @@ export class MapHistory {
 	private _next = 1;
 	/** Whether a commit has gone for the kept number, so the map before the first commit is no longer known. */
 	private _isTrimmed = false;
-	/** How many commits it keeps. */
-	private readonly _kept:number;
+	/** How many commits it keeps; the oldest past it go with the next commit. */
+	public kept:number;
 
 	constructor(kept:number) {
-		this._kept = kept;
+		this.kept = kept;
 	}
 
 	/** Commits kept, by number, oldest first. */
@@ -59,33 +60,44 @@ export class MapHistory {
 		return [...this._commits].filter(([number]) => number > after).map(([number, commit]) => `${number}: ${commit.acts.join(', ') || 'no build step'}`);
 	}
 
-	/** Keeps `changes` as a new commit, made when the journal held `journal` steps after `acts`; the oldest past the kept number goes. */
-	public commit(changes:Changes, journal:number, acts:readonly string[]):number {
+	/** Keeps `changes` as a new commit, made when build step `step` was the newest, after `acts`; the oldest past the kept number go. */
+	public commit(changes:Changes, step:number, acts:readonly string[]):number {
 		const last = [...this._commits.values()].at(-1);
 		const keys = new Map(last?.keys);
 		for (const [key, { before, after }] of Object.entries(changes)) {
 			if (!keys.has(key) && !this._base.has(key)) {
 				this._base.set(key, JSON.stringify(before));
 			}
-			keys.set(key, JSON.stringify(after));
+			const written = JSON.stringify(after);
+			if (written === this._base.get(key)) {
+				keys.delete(key);
+			}
+			else {
+				keys.set(key, written);
+			}
 		}
 		const number = this._next++;
-		this._commits.set(number, { keys, journal, acts: [...acts] });
-		for (const old of this.numbers.slice(0, Math.max(0, this._commits.size - this._kept))) {
+		this._commits.set(number, { keys, step, acts: [...acts] });
+		for (const old of this.numbers.slice(0, Math.max(0, this._commits.size - this.kept))) {
 			this._commits.delete(old);
 			this._isTrimmed = true;
+		}
+		// A key no commit holds is as it was before its first change in all of them.
+		const held = new Set([...this._commits.values()].flatMap((one) => [...one.keys.keys()]));
+		for (const key of [...this._base.keys()].filter((one) => !held.has(one))) {
+			this._base.delete(key);
 		}
 		return number;
 	}
 
-	/** The journal's length at commit `number`, or undefined when it is not kept. */
-	public journalAt(number:number):number | undefined {
-		return this.commitAt(number)?.journal;
+	/** The serial of the newest build step at commit `number`, or undefined when it is not kept. */
+	public stepAt(number:number):number | undefined {
+		return this.commitAt(number)?.step;
 	}
 
 	/** Commit `number`, kept; commit 0 is the map before the first, while every commit since is kept. */
 	private commitAt(number:number):Commit | undefined {
-		return number === 0 && !this._isTrimmed ? { keys: new Map(), journal: 0, acts: [] } : this._commits.get(number);
+		return number === 0 && !this._isTrimmed ? { keys: new Map(), step: 0, acts: [] } : this._commits.get(number);
 	}
 
 	/**
@@ -113,7 +125,7 @@ export class MapHistory {
 	public toJSON():MapHistoryJSON {
 		return {
 			base: Object.fromEntries(this._base),
-			commits: [...this._commits].map(([number, { keys, journal, acts }]) => ({ number, keys: Object.fromEntries(keys), journal, acts: [...acts] })),
+			commits: [...this._commits].map(([number, { keys, step, acts }]) => ({ number, keys: Object.fromEntries(keys), step, acts: [...acts] })),
 			next: this._next,
 			isTrimmed: this._isTrimmed,
 		};
@@ -128,8 +140,8 @@ export class MapHistory {
 		const strings = (v:unknown):Map<string, string> => new Map(isRecord(v) ? Object.entries(v).filter((e):e is [string, string] => typeof e[1] === 'string') : []);
 		history._base = strings(json.base);
 		for (const commit of readList(json.commits, isRecord)) {
-			if (typeof commit.number === 'number' && typeof commit.journal === 'number') {
-				history._commits.set(commit.number, { keys: strings(commit.keys), journal: commit.journal, acts: readList(commit.acts, (a):a is string => typeof a === 'string') });
+			if (typeof commit.number === 'number' && typeof commit.step === 'number') {
+				history._commits.set(commit.number, { keys: strings(commit.keys), step: commit.step, acts: readList(commit.acts, (a):a is string => typeof a === 'string') });
 			}
 		}
 		history._next = typeof json.next === 'number' ? json.next : history._commits.size + 1;

@@ -134,6 +134,8 @@ export interface MemoryFields {
 	rewrite(id:string, text:TextWithIDs):MemoryRecord | undefined;
 	/** The record `id`, one of the view's holders', leaves the pool: everyone forgets it, not only them (`remove`). Whether there was one. */
 	drop(id:string):boolean;
+	/** What its holders know that carries `tag` ({@link MemoryPoolFields.tagged}), in the order kept. */
+	tagged(tag:string):MemoryRecord[];
 }
 
 /** What `record` holds, characters and things by id: its `segments()` read back. */
@@ -449,10 +451,17 @@ export interface MemoryPoolFields {
 	findSame(text:string, timestamp:number):MemoryRecord | undefined;
 	/** The records any of `holders` knows, in the order kept, found by holder without reading the others'. */
 	heldBy(holders:readonly string[]):MemoryRecord[];
+	/**
+	 * The records any of `holders` knows that carry `tag`, in the order kept, found by tag without reading the others':
+	 * those that carried it as the pool came to know them or their text (`know`, `retell`), so a tag given later is not found.
+	 */
+	tagged(tag:string, holders:readonly string[]):MemoryRecord[];
 	/** The last record kept that any of `holders` knows. */
 	newestOf(holders:readonly string[]):MemoryRecord | undefined;
 	/** `holders` come to know `record`, which joins the pool if it is new to it. */
 	know(record:MemoryRecord, holders:readonly string[]):void;
+	/** `record` now tells `text`: found by it, no longer by what it told, and in the pool if it was not. */
+	retell(record:MemoryRecord, text:Pick<MemoryRecord, 'text' | 'segments'>):void;
 	nextID():string;
 	drop(record:MemoryRecord):void;
 	holding():MemoryHolding;
@@ -475,7 +484,8 @@ function forgetFadedIn(pool:MemoryPoolFields, records:readonly MemoryRecord[], h
 	}
 	const kept = new Map<string, MemoryRecord>();
 	for (const record of left.filter((r) => !r.pinned)) {
-		const key = [record.category, record.writer ?? '', [...record.knownBy].sort().join(' '), record.text].join('\n');
+		// One that rests on a fact ends with it, so it folds only into one resting on the same.
+		const key = [record.category, record.writer ?? '', [...record.knownBy].sort().join(' '), JSON.stringify(record.restsOn ?? {}), record.text].join('\n');
 		const had = kept.get(key);
 		if (!had) {
 			kept.set(key, record);
@@ -489,6 +499,15 @@ function forgetFadedIn(pool:MemoryPoolFields, records:readonly MemoryRecord[], h
 		newer.weight = weight === 1 ? undefined : weight;
 		pool.drop(older);
 		kept.set(key, newer);
+	}
+}
+
+/** `record` leaves the records listed under `key`, and the key goes with its last. */
+function unlist<K>(lists:Map<K, Set<MemoryRecord>>, key:K, record:MemoryRecord):void {
+	const list = lists.get(key);
+	list?.delete(record);
+	if (list?.size === 0) {
+		lists.delete(key);
 	}
 }
 
@@ -507,6 +526,8 @@ export class MemoryPool {
 	private readonly _byHolder = new Map<string, Set<MemoryRecord>>();
 	/** Each text's records, so an event perceived again finds its record without reading the pool. Checked as it is read. */
 	private readonly _byText = new Map<string, Set<MemoryRecord>>();
+	/** Each tag's records, as they were kept, so a sighting is found without reading every memory. Checked as it is read. */
+	private readonly _byTag = new Map<string, Set<MemoryRecord>>();
 	/** Each holder's last record kept. Checked as it is read, and found again from its records when it no longer holds. */
 	private readonly _newest = new Map<string, MemoryRecord>();
 	private _kept = 0;
@@ -519,11 +540,21 @@ export class MemoryPool {
 		hand(this, {
 			findSame: (text, timestamp) => this.findSame(text, timestamp),
 			heldBy: (holders) => this.heldBy(holders),
+			tagged: (tag, holders) => this.tagged(tag, holders),
 			newestOf: (holders) => maxBy(compact(holders.map((holder) => this.newest(holder))), (record) => this._records.get(record)!),
 			know: (record, holders) => this.know(record, holders),
+			retell: (record, text) => {
+				this.untell(record);
+				Object.assign(record, text);
+				this.know(record, record.knownBy);
+			},
 			nextID: () => `mem_${this._next++}`,
 			drop: (record) => {
 				this._records.delete(record);
+				this.untell(record);
+				for (const tag of record.tags) {
+					unlist(this._byTag, tag, record);
+				}
 			},
 			holding: () => this._holding,
 		} satisfies MemoryPoolFields);
@@ -535,6 +566,9 @@ export class MemoryPool {
 			this._records.set(record, this._kept++);
 		}
 		getOrAdd(this._byText, record.text, () => new Set()).add(record);
+		for (const tag of record.tags) {
+			getOrAdd(this._byTag, tag, () => new Set()).add(record);
+		}
 		const place = this._records.get(record)!;
 		for (const holder of record.knownBy) {
 			getOrAdd(this._byHolder, holder, () => new Set()).add(record);
@@ -544,6 +578,26 @@ export class MemoryPool {
 				this._newest.set(holder, record);
 			}
 		}
+	}
+
+	/** `record` is found by its text no more. */
+	private untell(record:MemoryRecord):void {
+		unlist(this._byText, record.text, record);
+	}
+
+	private tagged(tag:string, holders:readonly string[]):MemoryRecord[] {
+		const carriers = this._byTag.get(tag);
+		const asked = new Set(holders);
+		const found:MemoryRecord[] = [];
+		for (const record of carriers ?? []) {
+			if (!this._records.has(record) || !record.tags.includes(tag)) {
+				carriers!.delete(record);
+			}
+			else if (record.knownBy.some((id) => asked.has(id))) {
+				found.push(record);
+			}
+		}
+		return sortBy(found, (record) => this._records.get(record)!);
 	}
 
 	private holds(holder:string, record:MemoryRecord):boolean {
@@ -672,6 +726,7 @@ export class MemoryStore {
 				}
 				return !!record;
 			},
+			tagged: (tag) => internalsOf(this._pool).tagged(tag, this._holders()),
 		} satisfies MemoryFields);
 	}
 
@@ -799,7 +854,7 @@ export class MemoryStore {
 		return all.filter((r) => !older.has(r));
 	}
 
-	/** Its `k` memories most relevant to `query` (by its words, and by its {@link Meaning} where given), the newer of two as relevant, newest first. */
+	/** Its `k` memories most relevant to `query` (by its words, and by its {@link Meaning} where given), best first, the newer of two as relevant first. */
 	public recall(opts:Meaning & {
 		query:string;
 		k?:number;
@@ -831,8 +886,7 @@ export class MemoryStore {
 			// The newer of two as relevant: what is current wins a tie, not what came first.
 			.sort((a, b) => b.value - a.value || b.record.timestamp - a.record.timestamp)
 			.slice(0, k);
-		// Newest first: a small model acts on the first it reads, so what is current comes first.
-		return scored.map((s) => s.record).sort((a, b) => b.timestamp - a.timestamp);
+		return scored.map((s) => s.record);
 	}
 
 	/**
@@ -948,10 +1002,9 @@ export class MemoryStore {
 		if (own !== record) {
 			record.knownBy = others;
 		}
-		Object.assign(own, textFields(own.writer === undefined ? text : writerToID(text, own.writer)));
 		own.embedding = undefined;
 		// So an event perceived again finds it by its new text.
-		pool.know(own, own.knownBy);
+		pool.retell(own, textFields(own.writer === undefined ? text : writerToID(text, own.writer)));
 		return own;
 	}
 

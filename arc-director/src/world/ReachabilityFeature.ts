@@ -6,7 +6,7 @@ import { Feature } from '../director/Feature.js';
 import { poseOf } from './lookup.js';
 import { findRoute, memoWorld, pointGoal } from './route.js';
 import { wayBlocked } from './geometry-kernels.js';
-import { groupBy } from '../utils/collections.js';
+import { defined, groupBy } from '../utils/collections.js';
 import { WorldbuildingFeature } from './WorldbuildingFeature.js';
 
 /** Most places one note names. */
@@ -35,12 +35,13 @@ export interface ReachabilityOptions<TEntity = unknown> {
  */
 export class ReachabilityFeature<TEntity = unknown> extends Feature<TEntity> {
 	private _options:ReachabilityOptions<TEntity> = {};
-	/** The places it said were cut off, and still are. */
-	private _told = new Set<string>();
+	/** The places it told each builder were cut off, and still are, by the builder's id. */
+	private readonly _told = new Map<string, Set<string>>();
 
 	/** Merges `options` over those it has. */
-	public configure(options:ReachabilityOptions<TEntity>):void {
-		this._options = { ...this._options, ...options };
+	public configure(options:ReachabilityOptions<TEntity>):this {
+		this._options = { ...this._options, ...defined(options) };
+		return this;
 	}
 
 	public override buildEnded(builder:ArcRunner<TEntity>):void {
@@ -50,8 +51,11 @@ export class ReachabilityFeature<TEntity = unknown> extends Feature<TEntity> {
 		}
 		const cut = [...this.placesCut(builder), ...this.questsCut()];
 		const key = ({ who, to }:Cut):string => `${who} ${to}`;
-		const news = cut.filter((c) => !this._told.has(key(c))).slice(0, PLACES_TOLD);
-		this._told = new Set(cut.map(key));
+		const told = this._told.get(builder.id) ?? new Set<string>();
+		const news = cut.filter((c) => !told.has(key(c))).slice(0, PLACES_TOLD);
+		// Those it has not told yet wait for a later note.
+		const still = new Set([...cut.filter((c) => told.has(key(c))), ...news].map(key));
+		this._told.set(builder.id, still);
 		if (news.length > 0) {
 			const byWho = groupBy(news, (c) => c.who);
 			builder.tell({ kind: 'no_way', key: 'no_way', major: true, text: (name) => [...byWho].map(([who, cuts]) => `${name(who)} has no way to ${cuts.map((c) => name(c.to)).join(', ')}`).join('; ') });

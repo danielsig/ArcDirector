@@ -3158,6 +3158,17 @@ describe('choose', () => {
 		}
 	}
 
+	it('fills its goal\'s holes from what the program\'s lets hold', async () => {
+		const goals:string[] = [];
+		const { director } = await guard(async (state, goal) => {
+			goals.push(goal);
+			return 'hold';
+		}, { arc: 'let n = 7\nchoose("hold the gate {n}") {\n\thold: go_to(EastGate)\n\tflee: go_to(Keep)\n}' });
+		await ticks(director, 1, 2);
+		assert.equal(goals[0], 'hold the gate 7');
+		director.dispose();
+	});
+
 	it('keeps picking by name in a routine, with System One alone', async () => {
 		const asked:{ goal:string; names:string[]; state:string }[] = [];
 		const { director, ran } = await guard(async (state, goal, criteria) => {
@@ -4997,5 +5008,98 @@ describe('events that go on', () => {
 		next.endEvents((event) => event.kind === 'Bell');
 		assert.deepEqual(count(next, 'events.filter("alarm")'), { kind: 'number', value: 0 }, 'gone once ended');
 		next.dispose();
+	});
+});
+
+describe('runners', () => {
+	it('lets a runner of a game\'s own class with a mind think', async () => {
+		class Cart extends lib.ArcRunner<Body> {
+			public readonly mind:lib.Mind<Body> | undefined;
+
+			constructor(opts:lib.ArcRunnerOptions<Body>) {
+				super(opts);
+				this.mind = opts.mind;
+			}
+
+			public get voice():this {
+				return this;
+			}
+
+			public get owner():this | undefined {
+				return this.mind && this;
+			}
+
+			public get embodied():boolean {
+				return false;
+			}
+		}
+		const director = await directorOf()
+			.addArcRunner('Cart', { create: (opts) => new Cart(opts), mind: {}, identity: { role: 'A cart.' }, goals: [{ text: 'Roll', priority: 1 }] })
+			.connect();
+		for (let i = 0; i < 20 && !director.queue.hasThoughtOnce('Cart'); i++) {
+			director.tick(0.1);
+			await sleep(10);
+		}
+		assert.equal(director.queue.hasThoughtOnce('Cart'), true);
+		director.dispose();
+	});
+
+	it('says what keeps its runners from being wired, not what that left half built', async () => {
+		const director = new ArcDirector<Body>().addFake().withVerbs((v) => v.addStock().addStockCollective())
+			.withWorld({ find: (id) => ({ paragraph: '', id }) })
+			.addCollective('Host', { mind: {}, kit: { verbs: ['wait', 'command'] }, characters: { A: {} } });
+		await assert.rejects(director.connect(), /'A' has no kit/);
+		director.dispose();
+	});
+
+	it('wires once a collective a feature adds as it loads', async () => {
+		let built = 0;
+		class Groups extends lib.Feature<Body> {
+			public override readonly saveKey = 'groups';
+
+			public override toJSON():string[] {
+				return ['Raiders'];
+			}
+
+			public override load(saved:unknown):void {
+				for (const id of (saved as string[] | undefined) ?? []) {
+					this.director.addCollective(id, { mind: {}, characters: {}, create: (opts) => {
+						built += 1;
+						return new lib.Collective(opts);
+					} });
+				}
+			}
+		}
+		const make = ():ArcDirector<Body> => directorOf().addCharacter('Mira').addFeature(new Groups());
+		const first = await make().connect();
+		const saved = first.toJSON();
+		first.dispose();
+		const next = make();
+		next.load(saved);
+		await next.connect();
+		assert.equal(built, 1);
+		next.dispose();
+	});
+
+	it('gives a character removed and added again its opening thought, as a new one', async () => {
+		const director = await directorOf().addCharacter('Bram', { mind: {} }).connect();
+		director.queue.noteResult('Bram');
+		director.removeCharacter('Bram');
+		director.addCharacter('Bram', { mind: {} });
+		assert.equal(director.queue.hasThoughtOnce('Bram'), false);
+		assert.equal(director.queue.hasPending('Bram'), true);
+		director.dispose();
+	});
+
+	it('knows as a collective what its characters\' specs say, while they are in it', async () => {
+		const director = await directorOf()
+			.addCharacter('Ada')
+			.addCollective('Pair', { mind: {}, characters: { Cy: { knows: { Ada: [lib.Knows.Voice] } }, Dot: {} } })
+			.connect();
+		const names = director.collective('Pair')!.persona.names;
+		assert.equal(names.knows('Ada').has(lib.Knows.Voice), true);
+		director.character('Cy')!.collective = undefined;
+		assert.equal(names.knows('Ada').has(lib.Knows.Voice), false);
+		director.dispose();
 	});
 });

@@ -8,7 +8,7 @@ import { NO_KIT, type ArcRunner, type ArcRunnerJSON, type RunnerOptions } from '
 import { Character, type CharacterJSON } from '../character/Character.js';
 import type { Goal, Kit, KitSource } from '../character/character-types.js';
 import { KNOWS_ALL, type Knows } from '../character/NameBook.js';
-import { Persona } from '../character/Persona.js';
+import { Persona, type PersonaSpec } from '../character/Persona.js';
 import { FORGETFULNESS, MemoryPool, MemorySharing, type MemoryHolding } from '../memory/store.js';
 import { Collective, type CollectiveFields } from '../collective/Collective.js';
 import { Gamemaster, type GamemasterOptions } from '../character/Gamemaster.js';
@@ -52,6 +52,9 @@ export type Row<TEntity> = { cache:SampleCache; watchedAt?:number } & (
 	| { spec:CollectiveSpec<TEntity>; runner:Collective<TEntity> }
 	| { spec:ArcRunnerSpec<TEntity>; runner:ArcRunner<TEntity> }
 );
+
+/** One entry of a persona's `knows`: whom it names, and what of them. */
+type KnowsEntry = readonly [entry:string, ways:readonly Knows[]];
 
 /** A mind's model while it has not resolved: every lease says so. */
 const NO_MODEL:ModelRun = () => Promise.reject(new Error('ArcDirector: no chat model'));
@@ -116,6 +119,8 @@ export class Runners<TEntity> {
 	/** Every memory of the runners, once each: each persona's memory is a view of it. */
 	public pool = new MemoryPool(this._holding);
 	private _isWired = false;
+	/** Each runner's {@link knowsOf}, with the `knows` it was built from. */
+	private readonly _knows = new WeakMap<ArcRunner<TEntity>, { from:readonly PersonaSpec['knows'][]; entries:readonly KnowsEntry[] }>();
 
 	/** Whether every runner is built ({@link wireAll}), and not cleared since. */
 	public get isWired():boolean {
@@ -552,8 +557,22 @@ export class Runners<TEntity> {
 		if (!(target instanceof Character)) {
 			return [];
 		}
-		const specs = [runner, ...runner instanceof Collective ? runner.characters : []].map(({ persona }) => persona.knows ?? {});
-		return specs.flatMap((spec) => Object.entries(spec).filter(([entry]) => target.is(entry)).flatMap(([, knows]) => (knows === true ? KNOWS_ALL : knows)));
+		return this.knowsOf(runner).filter(([entry]) => target.is(entry)).flatMap(([, knows]) => knows);
+	}
+
+	/**
+	 * Every `knows` entry of `runner`'s persona, and a collective's characters' too, as one list: kept, as a collective's
+	 * name lookups ask it for every name, and built again once a member or a persona's `knows` is another.
+	 */
+	private knowsOf(runner:ArcRunner<TEntity>):readonly KnowsEntry[] {
+		const from = [runner, ...runner instanceof Collective ? runner.characters : []].map(({ persona }) => persona.knows);
+		const kept = this._knows.get(runner);
+		if (kept && kept.from.length === from.length && kept.from.every((knows, i) => knows === from[i])) {
+			return kept.entries;
+		}
+		const entries = from.flatMap((knows) => Object.entries(knows ?? {}).map(([entry, ways]):KnowsEntry => [entry, ways === true ? KNOWS_ALL : ways]));
+		this._knows.set(runner, { from, entries });
+		return entries;
 	}
 
 	/** A spec naming a System One or a chat model this director lacks is a typo; caught when it is wired. */
@@ -994,14 +1013,17 @@ export class Runners<TEntity> {
 
 	/** Stop `mind` thinking, and take it out of the queue. It thinks for no one after. */
 	private detachMind(mind:Mind<TEntity>):void {
-		this._director.queue.setAiOn(mind.id, false);
 		this.stopThinking(mind);
+		this._director.queue.forget(mind.id);
 		internalsOf(mind).detach();
 	}
 
 	/** Take `runner` off the director: its arc, its moves, what it hears, its own mind. Membership is the caller's. */
 	private unwire(runner:ArcRunner<TEntity>):void {
-		runner.replaceProgram();
+		// One whose mind is not attached yet (wiring failed partway) has run no program, and its end would ask that mind for its voice.
+		if (runner.mind?.attached !== false) {
+			runner.replaceProgram();
+		}
 		internalsOf(this._director).dispatcher.mover.stop(runner.id);
 		if (runner instanceof Character) {
 			this.dropOwnMind(runner);

@@ -1,6 +1,6 @@
 import type { JsonSchema } from '../json.js';
 import { JOINS } from './arc-types.js';
-import { DEFAULT_MIN_CHOICES, type ChoiceCount } from './choose.js';
+import { choiceRange, DEFAULT_MIN_CHOICES, type ChoiceCount } from './choose.js';
 import { STOCK_COLLECTIVE_VERB_DEFS } from '../collective/collective-verbs.js';
 import { argBase, argKinds, CHOOSE_VERB, IF_VERB, isOptional, GROUP_VERB, partsIn, STOCK_VERB_DEFS, TEST_VERB, type VerbArgKind, type VerbDef, type VerbRegistry, type VerbSpec, WHILE_ARG } from './stock-verbs.js';
 import { DEFAULT_EXPLICIT_THINK_ALLOWED_INSIDE, joinAnd, placesHelp } from './validate.js';
@@ -100,7 +100,7 @@ function verbSteps(spec:VerbSpec, place:StepPlace, arcOf:ArcOf, choiceCount:Choi
 				goal: { type: 'string' },
 				choices: {
 					type: 'array',
-					minItems: Math.max(1, Math.min(choiceCount.min, choiceCount.max ?? Infinity)),
+					minItems: choiceRange(choiceCount).min,
 					...choiceCount.max === undefined ? {} : { maxItems: choiceCount.max },
 					items: {
 						type: 'object',

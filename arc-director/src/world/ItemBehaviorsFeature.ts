@@ -238,7 +238,7 @@ export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 	 * `staysWithHolderUntil`, its `help` where the block adds no effect, not its `name`), and the effects of its block as
 	 * {@link configure} gives them, each `effect(on, times?, consumes?) { … }`, one replacing `like`'s on the same trigger;
 	 * with `help` and `stays_until` (its `staysWithHolderUntil`) over those. A value its effects
-	 * keep with `let item.<name> = …` starts at 0 on each new copy, and is never shown. A type given again is replaced.
+	 * keep with `let item.<name> = …` starts at 0 on each new copy, and is never shown, but for one the type (or `like`) declares, which stays as declared. A type given again is replaced.
 	 * Refused where an effect does not check, or the type is no item and is made
 	 * like none. Its note says the triggers it has effects on now, and those whose effect it replaced or dropped. Its undo
  * takes the type away and gives back the behavior it had; values already on copies stay the game's.
@@ -311,9 +311,11 @@ export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 			return [on, { arc: formatArc(arc, verbs), ...typeof times === 'number' ? { times } : {}, ...typeof consumes === 'number' ? { consumes } : {} }];
 		}));
 		const base = like === undefined ? undefined : this._behaviors.get(like)?.behavior;
+		// The values its copies keep stay as declared: a value its effects set starts at 0 only where none is.
+		const declared = (like === undefined ? this._behaviors.get(name)?.behavior : base)?.state;
 		const behavior:ItemBehavior = {
 			effects: { ...base?.effects, ...effects },
-			state: { ...base?.state, ...state },
+			state: { ...state, ...declared },
 			...base?.help !== undefined && block.length === 0 ? { help: base.help } : {},
 			...base?.staysWithHolderUntil !== undefined ? { staysWithHolderUntil: base.staysWithHolderUntil } : {},
 			...typeof args.help === 'string' && args.help ? { help: args.help } : {},
@@ -434,6 +436,18 @@ export class ItemBehaviorsFeature<TEntity = unknown> extends Feature<TEntity> {
 		}
 		const holder = this.characterAt(from);
 		return holder && (until === false || !this.director.isMet(holder.id, until)) ? `${name(thing)} will not leave ${name(holder.id)}` : undefined;
+	}
+
+	/**
+	 * A copy made (a recipe's, a payout, what a spawn carries) of a type with a value that changes over time, made by the
+	 * game stamped with the time it is made, so its values change from then on.
+	 */
+	public override makesTransfer(move:Transfer<TEntity>):(()=>void) | undefined {
+		const values = this._behaviors.get(move.thing)?.values;
+		if (move.kind !== TransferKind.Make || move.state?.[STATE_AT] !== undefined || ![...values?.values() ?? []].some((value) => value.rate)) {
+			return undefined;
+		}
+		return this.director.world!.transfers!.transfer({ ...move, state: { ...move.state, [STATE_AT]: this.director.time } });
 	}
 
 	/** Each character a move hands an item with a `receive` effect, once a type. */

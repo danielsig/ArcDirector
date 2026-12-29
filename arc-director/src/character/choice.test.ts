@@ -102,6 +102,13 @@ describe('choose with lists to pick from', () => {
 		assert.equal(pickSlot(VERBS.get('say'), 'to', 'Wolf'), undefined, 'an arg that takes several is no list to pick from');
 	});
 
+	it('reads the list a pick marks up to its count, whatever its quotes hold', () => {
+		const slot = (value:string):string | undefined => pickSlot(VERBS.get('follow'), 'target', value)?.list;
+		assert.equal(slot('pick(others.filter("a,b"), 2)'), 'others.filter("a,b")');
+		assert.equal(slot('pick(others.filter("😀 guard"), 2)'), 'others.filter("😀 guard")');
+		assert.equal(slot('pick(others.filter("Gu\\"ard,x"), 2)'), 'others.filter("Gu\\"ard,x")');
+	});
+
 	it('means everyone in an arg that takes several, and one where the list is marked, or as many as it says', async () => {
 		const catalog = viewOf(friends);
 		const all = await asked(promptOf({ rally: 'say("To me!", to=others.filter("ally"))', rest: 'wait()' }, catalog), catalog, () => 'rally');

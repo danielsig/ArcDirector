@@ -359,7 +359,7 @@ export class Mover {
 		const moved = target !== undefined && e.plannedTo && toward && distance(toward, e.plannedTo) > Math.max(place ? this._spacing() / 2 : within, distance(me, toward) * KEEP_ROUTE);
 		const due = !('point' in e.dest) && now - e.plannedAt >= REPLAN_EVERY;
 		// The way to a target that stands where it stood is searched again only once a step ahead has closed or grown dearer.
-		const kept = due && target !== undefined && !e.noWay && !!toward && !!e.plannedTo && distance(toward, e.plannedTo) < 1e-6 && this.holds(e, character);
+		const kept = due && !e.search && target !== undefined && !e.noWay && !!toward && !!e.plannedTo && distance(toward, e.plannedTo) < 1e-6 && this.holds(e, character);
 		if (kept) {
 			e.plannedAt = now;
 		}
@@ -369,7 +369,8 @@ export class Mover {
 		}
 		if (e.search || !e.route || moved || stale || !!place !== e.toPlace || this.isStuck(e, now)) {
 			const failed = this.plan(e, character, me, place ? pointGoal(place.point) : goal, toward, !!place);
-			if (e.search) {
+			// While its way is found again it walks on along the old one; with none, it stands by.
+			if (e.search && !e.route) {
 				world.routes!.stop(character);
 				return undefined;
 			}
@@ -399,6 +400,10 @@ export class Mover {
 		const route = e.route!;
 		for (;;) {
 			if (e.next >= route.points.length) {
+				if (e.search) {
+					world.routes!.stop(character);
+					return undefined;
+				}
 				if (place && (place.waiting || e.crowd !== 'line')) {
 					return this.stand(e, character, place.point, now);
 				}
@@ -628,8 +633,6 @@ export class Mover {
 				return { status: 'failed', verb: e.verb, reason: 'stuck' };
 			}
 			e.search = { run: searchRoute(routes, character, me, goal), from: me, dest, toPlace };
-			e.route = undefined;
-			e.costs = undefined;
 			e.noWay = undefined;
 		}
 		const route = this.searchOn(e.search.run);
@@ -637,12 +640,10 @@ export class Mover {
 			return undefined;
 		}
 		const from = e.search.from;
+		const now = this._now();
 		[dest, toPlace] = [e.search.dest, e.search.toPlace];
-		e.search = undefined;
-		e.plannedAt = this._now();
-		e.plannedTo = dest;
-		e.toPlace = toPlace;
-		e.next = 0;
+		// The time its way took to be found is no time stuck.
+		Object.assign(e, { search: undefined, route: undefined, costs: undefined, getsOut: false, plannedAt: now, plannedTo: dest, toPlace, next: 0, bestGap: Infinity, bestAt: now });
 		if ('blockers' in route) {
 			if (e.isRiding && !toPlace) {
 				[e.route, e.getsOut] = [route.nearest, true];

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildCatalog, dummyEntity, SampleCache, type ExprEntity } from '../expr/index.js';
-import { SimpleMindQueue, PriorityMindQueue, thoughtRecencyScale } from './queue.js';
+import { SimpleMindQueue, PriorityMindQueue, ThoughtReason, thoughtRecencyScale } from './queue.js';
 import { DEFAULT_TRUE_SCORE } from '../expr/expr-types.js';
 
 type Posed = ExprEntity & { x:number; z:number };
@@ -253,6 +253,29 @@ describe('PriorityMindQueue', () => {
 		q.enqueueArcEnd('Early', 'arc ok at wander', 0.1);
 		q.enqueueMajor('Loud');
 		assert.equal(q.tick(1, new Map())[0].mindID, 'Early');
+	});
+
+	it('simple queue lets heard speech take over the place of a rethink waiting there', () => {
+		const q = new SimpleMindQueue({ processInterval: 100 });
+		q.ensure('Bram', { rethinkInterval: 3, skipStart: true });
+		q.tick(3.1);
+		q.enqueueMajor('Bram', false, 'HeardSpeech');
+		assert.equal(q.hasPending('Bram', ThoughtReason.Rethink), true);
+		q.enqueueArcEnd('Bram', 'arc ok at wander', 0.1);
+		assert.deepEqual(q.tick(100).map((row) => row.reason), [ThoughtReason.Major]);
+	});
+
+	it('forgets a mind dropped for good: joining again, it has its opening thought', () => {
+		const q = new PriorityMindQueue({ processInterval: 0 });
+		q.ensure('Bram', { rethinks: false });
+		q.tick(1, new Map());
+		q.noteResult('Bram');
+		q.setAiOn('Bram', false);
+		q.forget('Bram');
+		assert.equal(q.isAiOn('Bram'), true);
+		q.ensure('Bram', { rethinks: false });
+		assert.equal(q.hasThoughtOnce('Bram'), false);
+		assert.deepEqual(q.tick(1, new Map()).map((row) => row.reason), [ThoughtReason.Start]);
 	});
 });
 

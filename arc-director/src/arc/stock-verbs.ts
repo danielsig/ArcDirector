@@ -223,7 +223,8 @@ export function impactOf(spec:VerbSpec | undefined):number {
 
 /** Whether `verb` runs without the body: free, beside a program under way. `when` only sets a reaction. */
 export function isFree(verbs:VerbRegistry, verb:string):boolean {
-	return verb === 'when' || (!!verbs.get(verb) && channelOf(verbs.get(verb)) !== Channel.Body);
+	const spec = verbs.get(verb);
+	return verb === 'when' || (!!spec && !(takenChannels(spec.channels ?? Channel.Body, () => true) ?? []).includes(Channel.Body));
 }
 
 const TEST_SPEC:VerbSpec = { name: TEST_VERB, args: { watch: { kind: 'watch' } }, channels: Channel.None };

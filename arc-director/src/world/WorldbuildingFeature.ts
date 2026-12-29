@@ -336,6 +336,8 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _replay = new AbortController().signal;
 	/** The land plan, when the options give one. */
 	private _land:LandSurvey | undefined;
+	/** The serial of the newest step made ({@link BuildStep.serial}). */
+	private _serial = 0;
 	/** The map's history: a commit for each tick the host says what changed. */
 	private _history = new MapHistory(HISTORY_KEPT);
 
@@ -395,7 +397,7 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 	public configure(host:Worldbuilding<TEntity>, options:WorldbuildingOptions<TEntity>):this {
 		this._host = host;
 		this._options = { ...this._options, ...defined(options) };
-		this._history = new MapHistory(this._options.historyKept ?? HISTORY_KEPT);
+		this._history.kept = this._options.historyKept ?? HISTORY_KEPT;
 		const spots = this._options.spots ?? SPOT_PACES;
 		if (!Number.isInteger(spots) || spots < 4) {
 			throw new Error(`withWorldbuilding: spots must be a whole number of 4 or more, not ${spots}`);
@@ -725,10 +727,11 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 	private relations():Map<string, Relation> {
 		const places = new Set((this._host.getPlaces?.() ?? []).map((place) => place.id));
 		const out = new Map<string, Relation>();
-		for (const { verb, args } of this._journal) {
+		for (const step of this._journal) {
+			const { verb, args } = step;
 			const [on, under, inside] = [str(args.on), str(args.under), str(args.in)];
 			const relation:Relation | undefined = on ? { ground: on, mode: 'on' } : under ? { ground: under, mode: 'under' } : inside && !places.has(inside) ? { ground: inside, mode: 'in' } : undefined;
-			const ids = verb === 'spawn' || verb === 'copy' ? idsOf({ verb, args, seed: 0 }) : verb === 'move' || verb === 'remove' ? [String(args.thing)] : [];
+			const ids = verb === 'spawn' || verb === 'copy' ? idsOf(step) : verb === 'move' || verb === 'remove' ? [String(args.thing)] : [];
 			for (const id of ids) {
 				if (relation) {
 					out.set(id, relation);
@@ -923,7 +926,7 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (kept.size > 0) {
 			Object.assign(step, without(step, new Set(idsOf(back))));
 		}
-		else {
+		else if (this._journal.includes(step)) {
 			this._journal.splice(this._journal.indexOf(step), 1);
 		}
 		this.markHandBuilt();
@@ -962,8 +965,8 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (!changes || Object.keys(changes).length === 0) {
 			return;
 		}
-		const since = this._history.journalAt(this._history.numbers.at(-1) ?? -1) ?? 0;
-		this._history.commit(changes, this._journal.length, this._journal.slice(since).map(actOf));
+		const since = this._history.stepAt(this._history.numbers.at(-1) ?? -1) ?? 0;
+		this._history.commit(changes, this._serial, this._journal.filter((step) => step.serial > since).map(actOf));
 	}
 
 	/** The map's history, one row per commit (`3: made Wall1, Wall2`), only the commits after `after`. Empty when the host cannot go back ({@link Worldbuilding.apply}). */
@@ -993,20 +996,28 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 	 */
 	public resetTo(number:number):Outcome {
 		const values = this._history.valuesAt(number);
-		const journal = this._history.journalAt(number);
-		if (!this._host.apply || !values || journal === undefined) {
+		const newest = this._history.stepAt(number);
+		if (!this._host.apply || !values || newest === undefined) {
 			return { ok: false, reason: `no commit ${number} to go back to` };
 		}
 		const outcome = this._host.apply(values);
 		if (!outcome.ok) {
 			return outcome;
 		}
-		for (const id of this._journal.slice(journal).filter((step) => step.verb === 'spawn').flatMap(idsOf)) {
+		const isKept = (step:BuildStep):boolean => step.serial <= newest;
+		for (const id of this._journal.filter((step) => !isKept(step) && step.verb === 'spawn').flatMap(idsOf)) {
 			if (this.director.character(id)) {
 				this.director.removeCharacter(id);
 			}
 		}
-		this._journal.splice(journal);
+		this._journal = this._journal.filter(isKept);
+		// What was cut is no longer there to take back.
+		for (const [id, chain] of this._chains) {
+			this._chains.set(id, chain.filter((built) => isKept(built.step)));
+		}
+		if (this._since) {
+			this._since.built = this._since.built.filter((built) => isKept(built.step));
+		}
 		this._history.dropAfter(number);
 		return outcome;
 	}
@@ -1042,6 +1053,7 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 			...isCountMap(save.landmarks) ? { landmarks: save.landmarks } : {},
 		});
 		this._history = MapHistory.fromJSON(save.history, this._options.historyKept ?? HISTORY_KEPT);
+		this._serial = Math.max(this._serial, ...this._history.numbers.map((one) => this._history.stepAt(one)!));
 	}
 
 	/**
@@ -1054,6 +1066,7 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 	 */
 	public replay(save:WorldbuildingJSON):void {
 		this._journal = structuredClone(save.steps);
+		this._serial = Math.max(0, ...this._journal.map((step) => step.serial));
 		this._last = { ...save.last };
 		this._chains.clear();
 		this._acts.clear();
@@ -1155,7 +1168,7 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (verb === 'spawn' && !call.isGranted && kinds && !kinds.includes(String(call.args.kind))) {
 			return fail(`you may spawn only ${kinds.join(', ') || 'nothing'}`);
 		}
-		const step:BuildStep = { verb, args: { ...call.args } as { [name:string]:JsonValue }, seed: seedOf(verb, this._journal.length) };
+		const step = this.newStep(verb, { ...call.args } as BuildStep['args']);
 		if (verb === 'move') {
 			const back = step.args.back === true ? [...this._journal].reverse().find((had) => had.verb === 'move' && had.args.thing === step.args.thing && had.was) : undefined;
 			if (step.args.back === true && !back) {
@@ -1238,7 +1251,7 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 					if (kinds[String(step.args.kind)]?.type === 'character') {
 						break;
 					}
-					const tried = this.apply({ verb: step.verb, args: structuredClone(step.args) as BuildStep['args'], seed: seedOf(step.verb, this._journal.length) }, world, false, reply.mind.voice);
+					const tried = this.apply(this.newStep(step.verb, structuredClone(step.args) as BuildStep['args']), world, false, reply.mind.voice);
 					if (!tried.ok) {
 						break;
 					}
@@ -1271,9 +1284,14 @@ export class WorldbuildingFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (signal === this._replay || (isGranted && !this.canBuild(runner))) {
 			return;
 		}
-		const step:BuildStep = { verb, args: { ...args } as BuildStep['args'], seed: seedOf(verb, this._journal.length), by: runner.id, act, ...sets === undefined ? {} : { sets } };
+		const step:BuildStep = { ...this.newStep(verb, { ...args } as BuildStep['args']), by: runner.id, act, ...sets === undefined ? {} : { sets } };
 		this._journal.push(step);
 		this.keep(step, runner, undo);
+	}
+
+	/** A step of `verb` with `args`, seeded by where it stands in the journal and numbered after the newest. */
+	private newStep(verb:string, args:BuildStep['args']):BuildStep {
+		return { verb, args, seed: seedOf(verb, this._journal.length), serial: ++this._serial };
 	}
 
 	/** The changes journaled so far under `sets`, and those under a key it begins (`ui Hint at`), ended by themselves: a save leaves them out. */
@@ -2533,7 +2551,7 @@ function blockOf(arc:Arc, step:Step):Arc | undefined {
 }
 
 /** The IDs `step` made. */
-function idsOf(step:BuildStep):string[] {
+function idsOf(step:Pick<BuildStep, 'verb' | 'args'>):string[] {
 	const { ids, as, name } = step.args;
 	return Array.isArray(ids) ? ids.map(String) : step.verb === 'copy' ? [String(as)] : step.verb === 'dig' ? [String(name)] : [];
 }
@@ -2559,7 +2577,7 @@ const isPose = (v:unknown):v is Pose => isRecord(v) && isVec(v.point) && (v.faci
 function isBuildStep(v:unknown):v is BuildStep {
 	const all = (list:unknown, is:(one:unknown)=>boolean):boolean => list === undefined || (Array.isArray(list) && list.every(is));
 	const text = (one:unknown):boolean => one === undefined || typeof one === 'string';
-	return isRecord(v) && typeof v.verb === 'string' && isRecord(v.args) && Object.values(v.args).every(isJson) && typeof v.seed === 'number'
+	return isRecord(v) && typeof v.verb === 'string' && isRecord(v.args) && Object.values(v.args).every(isJson) && typeof v.seed === 'number' && typeof v.serial === 'number'
 		&& all(v.poses, isPose) && all(v.path, isVec) && all(v.points, isVec) && all(v.sites, (n) => typeof n === 'number')
 		&& (v.was === undefined || isPose(v.was)) && text(v.by) && text(v.act) && text(v.sets);
 }

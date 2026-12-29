@@ -162,6 +162,11 @@ function joinHeld<T extends { text:TextWithIDs; at:number; knownBy:string[] }>(h
 	return had !== undefined;
 }
 
+/** `records` newest first, as recall shows them: a small model acts on the first it reads, so what is current comes first. */
+function newestFirst<T extends { timestamp:number }>(records:readonly T[]):T[] {
+	return sortBy(records, (r) => r.timestamp, 'desc');
+}
+
 /** The tag of every "last saw" memory of `id`. */
 export function seenTag(id:string):string {
 	return SEEN + id;
@@ -172,9 +177,14 @@ function seenID(record:MemoryRecord):string | undefined {
 	return record.tags.find((tag) => tag.startsWith(SEEN) && tag.length > SEEN.length)?.slice(SEEN.length);
 }
 
+/** Every "last saw" memory its holders know, found without reading the rest. */
+function sightingsIn(memory:MemoryStore):MemoryRecord[] {
+	return internalsOf(memory).tagged('seen');
+}
+
 /** `seer`'s own sightings in `memory` of things that are no character, where it saw each, as far as it knows still there. */
 export function placedSightings(memory:MemoryStore, seer:string):{ id:string; at:Vec; record:MemoryRecord }[] {
-	return memory.all().flatMap((record) => {
+	return sightingsIn(memory).flatMap((record) => {
 		const id = seenID(record);
 		const own = record.knownBy.length === 1 && record.knownBy[0] === seer;
 		return id && own && record.at && !record.tags.includes(GONE) ? [{ id, at: record.at, record }] : [];
@@ -208,7 +218,7 @@ function numbersAside(text:string):string {
 
 /** `seer`'s own last sighting of `id` in `memory`: the one only it knows. */
 export function ownSighting(memory:MemoryStore, id:string, seer:string):MemoryRecord | undefined {
-	return memory.all().find((r) => r.tags.includes(seenTag(id)) && r.knownBy.length === 1 && r.knownBy[0] === seer);
+	return internalsOf(memory).tagged(seenTag(id)).find((r) => r.knownBy.length === 1 && r.knownBy[0] === seer);
 }
 
 /** What a look showed beside its clauses ({@link MindMemory.sighted}), each thing by id. */
@@ -628,7 +638,7 @@ export class MindMemory<TEntity = unknown> {
 		const memory = this._mind.persona.memory;
 		const { states, points, gone = [] } = this._seen;
 		this._seenStates = [];
-		for (const record of memory.all()) {
+		for (const record of sightingsIn(memory)) {
 			const seen = seenID(record);
 			if (seen && this._hooks.hasFallen(seen)) {
 				memory.remove(record.id);
@@ -750,7 +760,7 @@ export class MindMemory<TEntity = unknown> {
 		const fit = this.fitted(found, letters - sumBy(held, (r) => r.text.length), held);
 		persona.memory.used([...kept.slice(0, held.length), ...found.slice(0, fit.length - held.length)], this.now);
 		// Kept rows mixed in by age, so none is first for being kept.
-		const recalled = held.length > 0 ? sortBy(fit, (r) => r.timestamp, 'desc') : fit;
+		const recalled = newestFirst(fit);
 		const listed = new Set(recalled.map((r) => r.id));
 		this._onScreen = (r) => listed.has(r.id) || skip(r);
 		return { recalled, recent, recentSummary: this._recentSummary.map((line) => this.shown(line.text)).join(RECENT_SEPARATOR), conversation };
@@ -971,7 +981,7 @@ export class MindMemory<TEntity = unknown> {
 		const found = memory.recall({ query: searched, k, ...meaning, bonds: bondsOf(memory.feelingsToward(this.now, this._mind.thinkThread())), skip: this._onScreen });
 		const shown = this.fitted(found);
 		memory.used(found.slice(0, shown.length), this.now);
-		return shown.map((r) => r.text);
+		return newestFirst(shown).map((r) => r.text);
 	}
 
 	/**
@@ -1002,7 +1012,7 @@ export class MindMemory<TEntity = unknown> {
 			return [];
 		}
 		const [meaning = {}] = await this.meaning(searched);
-		return this._mind.persona.memory.recall({ query: searched, k, ...meaning, skip: (record) => !which(record) }).map((r) => this.aged(r));
+		return newestFirst(this._mind.persona.memory.recall({ query: searched, k, ...meaning, skip: (record) => !which(record) })).map((r) => this.aged(r));
 	}
 
 	/**

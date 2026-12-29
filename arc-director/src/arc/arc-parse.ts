@@ -268,8 +268,9 @@ class Reader {
 			add(arg.name, arg.value);
 		}
 		for (const statement of body?.type === 'block' ? statements(body.body) : statements(body)) {
+			// A label is a choice's name, read as a reply's JSON reads one: a reserved or repeated one numbered.
 			if (statement.type === 'label') {
-				add(statement.name, statement.body);
+				add(freeChoiceName(statement.name, new Set(rows.flatMap((row) => (row.name ? [row.name] : [])))), statement.body);
 			}
 			else {
 				add(undefined, statement);

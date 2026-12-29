@@ -242,8 +242,10 @@ export class VerifierFeature<TEntity = unknown> extends JudgeFeature<TEntity, Ve
 		}
 		open.round = round;
 		const isLast = round >= rounds;
-		// A check with no verdict spends its round and comes again, so criteria are never left unchecked while the runner rests.
-		if (from === undefined && fixes.length === 0 && this.said(verdict, 'approve').length === 0) {
+		const isReverted = from !== undefined && building?.revert(from).ok === true;
+		// A check with no verdict (a revert of a commit there is not counts as none) spends its round and comes again, so
+		// criteria are never left unchecked while the runner rests.
+		if (!isReverted && fixes.length === 0 && this.said(verdict, 'approve').length === 0) {
 			if (isLast) {
 				this.end(id, runner, { criteria: namingText(open.text), met: false, round });
 			}
@@ -252,12 +254,11 @@ export class VerifierFeature<TEntity = unknown> extends JudgeFeature<TEntity, Ve
 			}
 			return;
 		}
-		if (from === undefined && fixes.length === 0) {
+		if (!isReverted && fixes.length === 0) {
 			this.end(id, runner, { criteria: namingText(open.text), met: true, round });
 			return;
 		}
-		const reset = from === undefined ? undefined : building?.revert(from);
-		if (reset?.ok) {
+		if (isReverted) {
 			runner.tell({ kind: 'judge_revert', major: !isLast, text: namingText(joinTextWithIDs(`Commit ${from} and every one after it were taken back: `, namedText(this.wordsOf(why, runner)))) });
 		}
 		if (isLast) {

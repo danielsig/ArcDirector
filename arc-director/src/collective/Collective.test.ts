@@ -343,6 +343,32 @@ describe('Collective chain', () => {
 		director.dispose();
 	});
 
+	it('keeps its groups in a save: a load names a new group apart, and moving a unit takes its old tag off', async () => {
+		const build = () => new ArcDirector<Body>()
+			.addFake()
+			.withVerbs((v) => v.addStock()
+				.addStockCollective())
+			.withDefaultKit(COLLECTIVE_KIT)
+			.withWorld({ ...health(), find: (id) => ({ id }) })
+			.onVerb(() => new Promise<ArcResult>(() => undefined))
+			.addCollective('Host', { mind: { rethinkingThreshold: 0 }, kit: { verbs: ['go_to', 'command'] }, characters: Object.fromEntries(['A', 'B', 'C', 'D'].map((id) => [id, {}])) })
+			.connect();
+		const march:Arc = [{ verb: 'go_to', args: { target: 'Ford' } }];
+		const first = await build();
+		assert.equal(first.collective('Host')!.command(['A', 'B'].map((id) => first.character(id)!), march), 'Alpha');
+		const saved = JSON.parse(JSON.stringify(first.toJSON()));
+		first.dispose();
+		const second = await build();
+		second.load(saved);
+		const host = second.collective('Host')!;
+		const [a, b, c, d] = ['A', 'B', 'C', 'D'].map((id) => second.character(id)!);
+		const groupOf = (character:typeof a):string[] => character.tags.filter((t) => host.ownsTag(t)).map((t) => host.shortOf(t));
+		assert.equal(host.command([c, d], march), 'Bravo', 'Alpha is taken');
+		assert.equal(host.command([a, b], march, 'Pack'), 'Pack');
+		assert.deepEqual(groupOf(a), ['Pack'], 'out of Alpha');
+		second.dispose();
+	});
+
 	it('says on each roster line what the unit is at: its step in its verb\'s words, or how its program ended and its last step', async () => {
 		let release:((r:ArcResult)=>void) | undefined;
 		const director = await new ArcDirector<Body>()

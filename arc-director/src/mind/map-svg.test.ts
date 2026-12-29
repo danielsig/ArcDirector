@@ -12,6 +12,17 @@ const loopsOf = (colors:number[][], color:number):TracedLine[] => traceColors(co
 const pointsOf = (line:TracedLine):string[] => [line.from, ...line.sides.map((side) => side.to)].map((point) => point.map((n) => n.toFixed(3)).join(','));
 
 describe('traceColors', () => {
+	it('takes time in step with a map\'s rows, not with their square', () => {
+		/** Milliseconds to trace a map `rows` tall, 3 wide, striped down its middle. */
+		const timed = (rows:number):number => {
+			const started = performance.now();
+			traceColors(grid(3, rows, (x, y) => (x > 1 && x < 2 && Math.floor(y) % 2 === 1 ? G : W)));
+			return performance.now() - started;
+		};
+		timed(500);
+		assert.ok(timed(8000) < 8 * timed(2000), 'four times the rows take less than eight times as long');
+	});
+
 	it('traces a block of one color into its outline, corners only', () => {
 		const [area] = traceColors([[W, W, W], [W, W, W]]);
 		assert.equal(area.color, W);

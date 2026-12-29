@@ -10,7 +10,7 @@ describe('MapHistory', () => {
 		history.commit({ Wall1: { before: { at: 1 }, after: { at: 5 } } }, 4, ['moved Wall1']);
 		assert.deepEqual(history.valuesAt(1), { Wall1: { at: 1 }, Wall2: null, Tree: 'oak' });
 		assert.deepEqual(history.valuesAt(3), {});
-		assert.equal(history.journalAt(2), 3);
+		assert.equal(history.stepAt(2), 3);
 		assert.deepEqual(history.rows(), ['1: made Wall1', '2: made Wall2, removed Tree', '3: moved Wall1']);
 	});
 
@@ -26,5 +26,16 @@ describe('MapHistory', () => {
 		assert.deepEqual(loaded.numbers, [2]);
 		assert.equal(loaded.commit({ Well: { before: 2, after: 9 } }, 4, []), 4, 'numbers go on from the save');
 		assert.deepEqual(loaded.valuesAt(2), { Well: 2 });
+	});
+
+	it('forgets a key made and taken away again, once no commit it keeps holds it', () => {
+		const history = new MapHistory(4);
+		for (let n = 1; n <= 100; n++) {
+			history.commit({ [`Bench${n}`]: { before: null, after: 'here' }, ...n > 1 ? { [`Bench${n - 1}`]: { before: 'here', after: null } } : {} }, n, []);
+		}
+		const json = history.toJSON();
+		assert.deepEqual(Object.keys(json.commits.at(-1)!.keys), ['Bench100']);
+		assert.ok(Object.keys(json.base).length <= 5, `${Object.keys(json.base).length} keys kept`);
+		assert.deepEqual(history.valuesAt(history.numbers[0]), { Bench97: 'here', Bench100: null });
 	});
 });

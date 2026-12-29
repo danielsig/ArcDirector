@@ -814,9 +814,11 @@ class HostFrame extends Frame {
 		follow(this._stop, s.signal);
 		s.stepStop = this._stop;
 		const channels = channelsOf(s, this._step) ?? [];
-		channels.forEach((channel) => s.holders.set(channel, this));
-		this._task = task(this.m.execute(this._live, this._stop.signal).finally(() => {
-			channels.filter((channel) => s.holders.get(channel) === this).forEach((channel) => s.holders.delete(channel));
+		// Held by the very step the host is handed, so its runner knows which channels it took.
+		const running = this._live;
+		channels.forEach((channel) => s.holders.set(channel, running));
+		this._task = task(this.m.execute(running, this._stop.signal).finally(() => {
+			channels.filter((channel) => s.holders.get(channel) === running).forEach((channel) => s.holders.delete(channel));
 		}));
 	}
 

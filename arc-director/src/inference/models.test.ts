@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
 	asModelList,
+	fetchModelCatalog,
 	isReasoningModel,
 	isVisionModel,
 	MODEL_TIERS,
@@ -219,5 +220,34 @@ describe('pickSingleChatModel', () => {
 			{ key: 'liquid/lfm2-1.2b', type: 'llm', architecture: 'lfm2', size_bytes: 1.2e9, capabilities: { vision: false, trained_for_tool_use: false } },
 		] });
 		assert.notEqual(pickSingleChatModel(models), 'laya-finetuned-rlcd');
+	});
+});
+
+describe('fetchModelCatalog', () => {
+	it('skips the addresses a server answered 404 while it answers on another, and asks them all again once it answers on none', async () => {
+		let isLMStudio = false;
+		let isUp = true;
+		const asked:string[] = [];
+		const answer = (url:string):Response => {
+			asked.push(url.replace('http://catalog.invalid', ''));
+			if (!isUp) {
+				return new Response('', { status: 503 });
+			}
+			if (url.endsWith('/api/v0/models') && isLMStudio) {
+				return Response.json({ data: [{ id: 'gemma', state: 'loaded' }] });
+			}
+			return url.endsWith('/v1/models') && !url.includes('/api/') ? Response.json({ data: [{ id: 'gemma' }] }) : new Response('', { status: 404 });
+		};
+		const read = ():ReturnType<typeof fetchModelCatalog> => fetchModelCatalog('http://catalog.invalid/', { fetch: async (url) => answer(String(url)) });
+		await read();
+		asked.length = 0;
+		await read();
+		assert.deepEqual(asked, ['/v1/models'], 'the 404s are not asked again');
+		isUp = false;
+		await read();
+		[isUp, isLMStudio] = [true, true];
+		asked.length = 0;
+		assert.equal((await read())[0]?.state, 'loaded');
+		assert.deepEqual(asked, ['/api/v1/models', '/api/v0/models'], 'once it answered on none, it is asked in full');
 	});
 });

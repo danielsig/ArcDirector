@@ -136,6 +136,61 @@ describe('WorldbuildingFeature', () => {
 		assert.deepEqual(building.getHistory(), ['1: made Bench1']);
 	});
 
+	it('resets a loaded map to a commit by the steps made by then, though the save folded the journal', async () => {
+		const meadowDiffed = async (save?:DirectorJSON) => {
+			const built = await meadow(save);
+			const present = ():Set<string> => new Set(['Bench1', 'Tree1'].filter((id) => built.world.getPose(id)));
+			let last = present();
+			Object.assign(built.craft, {
+				commit: () => {
+					const now = present();
+					const changed = [...new Set([...now, ...last])].filter((id) => now.has(id) !== last.has(id));
+					const out = Object.fromEntries(changed.map((id) => [id, { before: last.has(id) ? 'here' : null, after: now.has(id) ? 'here' : null }]));
+					last = now;
+					return out;
+				},
+				apply: () => ({ ok: true }),
+			});
+			return built;
+		};
+		const first = await meadowDiffed();
+		for (const text of ['spawn(Bench, from=Well, distance=3)', 'remove(Bench1)', 'spawn(Tree, from=Well, distance=4)']) {
+			assert.equal((await first.run(text)).status, 'ok');
+			first.director.tick(0.1);
+		}
+		const again = await meadowDiffed(JSON.parse(JSON.stringify(first.director.toJSON())) as DirectorJSON);
+		again.director.tick(0.1);
+		assert.deepEqual(again.director.getWorldbuilding()!.resetTo(1), { ok: true });
+		assert.deepEqual(again.journal().map((step) => step.args.ids), []);
+	});
+
+	it('takes back nothing a reset cut, so an undo after it keeps what stands', async () => {
+		const { director, craft, run, journal } = await meadow();
+		const changes = [{ Bench1: { before: null, after: 'by the Well' } }, { Chest1: { before: null, after: 'by the Well' } }];
+		Object.assign(craft, { commit: () => changes.shift(), apply: () => ({ ok: true }) });
+		const building = director.getWorldbuilding()!;
+		await run('spawn(Bench, from=Well, distance=3)');
+		director.tick(0.1);
+		building.markUndo();
+		await run('spawn(Chest, from=Well, distance=3)');
+		director.tick(0.1);
+		assert.deepEqual(building.resetTo(1), { ok: true });
+		assert.equal(building.canUndo, false);
+		building.undo();
+		assert.deepEqual(journal().map((step) => step.args.ids), [['Bench1']]);
+	});
+
+	it('keeps a loaded history when it is configured again', async () => {
+		const first = await meadow();
+		Object.assign(first.craft, { commit: () => ({ Bench1: { before: null, after: 'by the Well' } }), apply: () => ({ ok: true }) });
+		await first.run('spawn(Bench, from=Well, distance=3)');
+		first.director.tick(0.1);
+		const again = await meadow(first.director.toJSON());
+		Object.assign(again.craft, { apply: () => ({ ok: true }) });
+		again.director.withWorldbuilding(again.craft, {});
+		assert.deepEqual(again.director.getWorldbuilding()!.getHistory(), ['1: made Bench1']);
+	});
+
 	it('lets a reply aim at what its own steps make, and still refuses at once what nothing makes', async () => {
 		const replies = [
 			'spawn(Guard, as=Pell, by=Well) ; spawn(Guard, as=Scout, count=2, by=Well) ; spawn(Bench, in=Field) ; dig(Pit, width=2, depth=2, in=Field) ; tag(Pell, Guild) ; command(Pell) { wait(5s) } ; command(units.filter("Guild")) { wait(6s) } ; command(Scout2) { wait(5s) } ; law(watch=count([Pell, FieldBench1, Scout1, Pit]) > 9, name=x) { say("Hi") }',
@@ -1237,6 +1292,16 @@ describe('WorldbuildingFeature', () => {
 		assert.deepEqual([again.director.mindDefaults.rethinkInterval, again.director.character('Mira')!.mind!.settings.rethinkInterval], [10, 0]);
 	});
 
+	it('puts the game\'s own rethink pace back on loading a save from before a tune for all', async () => {
+		const { director, run } = await meadow();
+		director.withMind({ rethinkInterval: 20 });
+		const before = JSON.parse(JSON.stringify(director.toJSON())) as DirectorJSON;
+		await run('tune(rethink, to=never)');
+		assert.deepEqual(director.toJSON().features?.dials, { rethink: 0 });
+		director.load(before);
+		assert.equal(director.mindDefaults.rethinkInterval, 20);
+	});
+
 	it('hands the host a carried thing by its name, never its holder', async () => {
 		const { craft, run, world } = await meadow();
 		world.add('Player', 'Lamp', 1);
@@ -1443,7 +1508,7 @@ describe('WorldbuildingFeature', () => {
 		const done = await first.run('tune(wolf_hp, to=30)');
 		assert.equal(done.status, 'ok', reason(done));
 		const save = JSON.parse(JSON.stringify(first.director.toJSON())) as DirectorJSON;
-		(save.features!.worldbuilding as unknown as WorldbuildingJSON).steps.push({ verb: 'remove', args: { thing: 'Player' }, seed: 0 });
+		(save.features!.worldbuilding as unknown as WorldbuildingJSON).steps.push({ verb: 'remove', args: { thing: 'Player' }, seed: 0, serial: 99 });
 		const again = await meadow();
 		const witness = new Witness();
 		again.director.addFeature(witness);

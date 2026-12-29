@@ -7,6 +7,7 @@ import { chatContentText } from '../inference/provider.js';
 import '../director/shortcuts.js';
 import type { SimStage, WorldSim } from './SimulationFeature.js';
 import { ArcFormat } from '../mind/mind-types.js';
+import { internalsOf } from '../internals.js';
 
 interface Body {
 	id:string;
@@ -17,8 +18,8 @@ interface Sword {
 	power:number;
 }
 
-/** An arena whose `Red` wins when its sword is above 50, at every seed; `staged` counts its stages. */
-function arena(staged:{ count:number }):WorldSim<Body> {
+/** An arena whose `Red` wins when its sword is above 50, at every seed; `staged` counts its stages, and `played` hears each play. */
+function arena(staged:{ count:number }, played = ():void => {}):WorldSim<Body> {
 	return {
 		templates: { arena: { help: 'two fighters until one is down', seconds: 30, measures: { red_wins: { as: 'Red', watch: 'me is "winner"' } } } },
 		stage: async (template, setup):Promise<SimStage<Body>> => {
@@ -34,6 +35,7 @@ function arena(staged:{ count:number }):WorldSim<Body> {
 				director,
 				play: async () => {
 					won = (setup as Sword).power > 50;
+					played();
 				},
 			};
 		},
@@ -80,6 +82,27 @@ describe('SimulationFeature', () => {
 			.connect();
 		await director.gamemaster('Smith')!.mind.thinkNow();
 		assert.equal(staged.count, 4, 'two runs of each sword, once');
+		director.withSimulation({});
+		await director.gamemaster('Smith')!.mind.thinkNow();
+		assert.equal(staged.count, 8, 'played anew once configured again');
+	});
+
+	it('starts no run of a trial once its thought is stopped', async () => {
+		const staged = { count: 0 };
+		let stop = ():void => {};
+		const director = await new ArcDirector<Body>()
+			.withMind({ arcFormat: ArcFormat.Unconstrained })
+			.addFake({ chat: () => ({ content: 'forge(power=10)', toolCalls: [] }) })
+			.withVerbs((v) => v.addStock()
+				.add('forge', { channels: Channel.None, args: { power: 'number' }, makes: (call):Sword => ({ power: Number(call.args.power) }), handler: () => ({ status: 'ok', verb: 'forge' }) }))
+			.withWorld({ find: (id) => ({ id }) })
+			.addGamemaster('Smith', { kit: { verbs: ['forge'] } })
+			.withSimulation({ world: arena(staged, () => stop()), on: { forge: (sword:Sword) => ({ template: 'arena', runs: 4, setup: sword }) } })
+			.connect();
+		const { mind } = director.gamemaster('Smith')!;
+		stop = () => internalsOf(director).runners.stopThinking(mind);
+		await mind.thinkNow();
+		assert.equal(staged.count, 1);
 	});
 
 	it('plays a part of a judge\'s case as its tool, and answers how its trials went', async () => {

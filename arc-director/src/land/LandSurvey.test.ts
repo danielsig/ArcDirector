@@ -363,6 +363,22 @@ describe('LandSurvey', () => {
 		assert.deepEqual([...again.landmarks().keys()], shown);
 	});
 
+	it('keeps the names of the first answer to come back where two namings of the same landmarks overlap', async () => {
+		const { building, director } = await land();
+		const mind = director.gamemaster('Gamemaster')!.mind!;
+		let answerSlow = ():void => {};
+		const slow = ():Promise<ChatResponse> => new Promise((resolve) => {
+			answerSlow = () => resolve({ content: JSON.stringify({ names: twoWords(24).map((name) => name.replace('North', 'South')) }), toolCalls: [] });
+		});
+		const naming = building.prepare(mind, slow);
+		await building.prepare(mind, namer(JSON.stringify({ names: twoWords(24) })).chat);
+		answerSlow();
+		await naming;
+		const named = Object.keys(building.toJSON().landmarks ?? {});
+		assert.equal(named.length, 24);
+		assert.ok(named.every((name) => name.startsWith('North')), named.join(', '));
+	});
+
 	it('names the landmarks Pin and a number from 1 when the model fails, or the options say pins', async () => {
 		for (const options of [LAND, { ...LAND, naming: 'pins' as const }]) {
 			const { building, director, landmarks } = await land(undefined, options);

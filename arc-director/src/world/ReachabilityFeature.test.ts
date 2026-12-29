@@ -23,12 +23,12 @@ function hutWorld(door:{ open:boolean }):HostWorld<string> {
 	};
 }
 
-/** A gamemaster looking from the Player over the Hut, a house of 3 by 3 cells, and its room HutHall. */
-function builder(door:{ open:boolean }):{ director:ArcDirector<string>; told:string[] } {
+/** A gamemaster looking from the Player over the Hut, a house of 3 by 3 cells, and its `rooms` (HutHall). */
+function builder(door:{ open:boolean }, rooms:readonly string[] = ['HutHall']):{ director:ArcDirector<string>; told:string[] } {
 	const host:Worldbuilding<string> = {
 		getPlaces: () => [{ id: 'Hut', kind: 'house', width: 3, depth: 3 }],
-		getGroundPlace: (name) => (name === 'HutHall' ? { point: [10, 0, 0], width: 3, depth: 3 } : undefined),
-		getGroundPlaces: () => ['HutHall'],
+		getGroundPlace: (name) => (rooms.includes(name) ? { point: [10, 0, 0], width: 3, depth: 3 } : undefined),
+		getGroundPlaces: () => [...rooms],
 	};
 	const director = new ArcDirector<string>()
 		.withWorld(hutWorld(door))
@@ -58,6 +58,21 @@ describe('ReachabilityFeature', () => {
 		door.open = false;
 		reach.buildEnded(gamemaster);
 		assert.equal(told.length, 2, 'said again once a door had mended it and it was walled in anew');
+	});
+
+	it('tells the places past the most one note names in the next, and each builder apart', () => {
+		const { director, told } = builder({ open: false }, ['HutHall', 'HutLoft', 'HutCellar']);
+		const reach = director.getReachability()!;
+		reach.buildEnded(director.gamemaster('Gamemaster')!);
+		reach.buildEnded(director.gamemaster('Gamemaster')!);
+		assert.deepEqual(told, ['Player has no way to Hut, HutHall, HutLoft', 'Player has no way to HutCellar']);
+		director.addGamemaster('Overseer', { vantage: 'Player' });
+		const overseen:string[] = [];
+		director.gamemaster('Overseer')!.tell = (event) => {
+			overseen.push(showNamingText(event.text, (id) => id));
+		};
+		reach.buildEnded(director.gamemaster('Overseer')!);
+		assert.deepEqual(overseen, ['Player has no way to Hut, HutHall, HutLoft']);
 	});
 
 	it('finds no fault where a door leads in', () => {

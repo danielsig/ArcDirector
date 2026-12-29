@@ -43,6 +43,8 @@ export type CollectiveJSON = ArcRunnerJSON & {
 	/** Its characters' ids, in order. */
 	characters:string[];
 	commander?:string;
+	/** The group each of its characters is in, by id ({@link Collective.command}'s names): their tags say it too. */
+	groups?:{ [character:string]:string };
 };
 
 /** What a collective's constructor hands its director: the director's only way into its private fields. */
@@ -687,7 +689,19 @@ export class Collective<TEntity = unknown> extends ArcRunner<TEntity> {
 			mind: this.mind.toJSON(),
 			characters: this._characters.map((c) => c.id),
 			commander: this._commander?.id,
+			groups: Object.fromEntries([...this._groupOf].map(([character, name]) => [character.id, name])),
 		};
+	}
+
+	protected override loadJSON(json:CollectiveJSON):void {
+		super.loadJSON(json);
+		this._groupOf.clear();
+		for (const character of this._characters) {
+			const name = json.groups?.[character.id];
+			if (name !== undefined) {
+				this._groupOf.set(character, name);
+			}
+		}
 	}
 }
 

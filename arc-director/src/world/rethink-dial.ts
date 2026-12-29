@@ -12,6 +12,14 @@ const MOST = 3600;
 /** What `rethink` is set to: game seconds between rethinks, 0 for never, or `default`, the library's. */
 export type RethinkPace = number | 'default';
 
+/** The `rethink` dial, with its value for all as a save keeps it (`DialsFeature`'s part of a save). */
+export interface RethinkDial extends Dial<RethinkPace> {
+	/** The pace `set` gave for all; undefined while the game's own holds. */
+	toJSON():RethinkPace | undefined;
+	/** The pace for all a save held, set as `set` sets it; none puts the game's own back. */
+	load(pace:RethinkPace | undefined):void;
+}
+
 /**
  * The library's `rethink` dial, beside the game's: game seconds between the rethinks that ask a mind, unasked, whether
  * to change what it does (`MindSettings.rethinkInterval`). For all, in the director's layer, every mind's own cleared
@@ -19,8 +27,18 @@ export type RethinkPace = number | 'default';
  * (`for=` a character with one, a collective or one of its characters, or a gamemaster), in that mind's own settings,
  * which its save keeps.
  */
-export function rethinkDial<TEntity>(director:ArcDirector<TEntity>):Dial<RethinkPace> {
+export function rethinkDial<TEntity>(director:ArcDirector<TEntity>):RethinkDial {
 	const { runners } = internalsOf(director);
+	/** The pace for all `set` gave, and the director's own from before it, which a save with none puts back. */
+	let tuned:RethinkPace | undefined;
+	let game:number | undefined;
+	const setAll = (pace:RethinkPace | undefined):void => {
+		if (tuned === undefined) {
+			game = director.mindDefaults.rethinkInterval;
+		}
+		tuned = pace;
+		director.withMind({ rethinkInterval: pace === undefined ? game : pace === 'default' ? undefined : pace });
+	};
 	const unit = ():string | undefined => director.mindDefaults.timeUnit;
 	const show = (pace:RethinkPace):string => (pace === 0 ? 'never' : pace === 'default' ? 'default' : `every ${spanText(pace, unit())}`);
 	const own = (mind:Mind<TEntity>, pace:RethinkPace | undefined):void => {
@@ -32,13 +50,13 @@ export function rethinkDial<TEntity>(director:ArcDirector<TEntity>):Dial<Rethink
 		}
 		runners.enqueue(mind);
 	};
-	/** What every mind's own pace and the director's are now, to be put back as they were. */
+	/** What every mind's own pace and the pace for all are now, to be put back as they were. */
 	const kept = ():(()=>void) => {
 		const all = runners.minds().map((mind) => [mind, mind.settings.rethinkInterval] as const);
-		const was = director.mindDefaults.rethinkInterval;
+		const was = tuned;
 		return () => {
 			all.forEach(([mind, pace]) => own(mind, pace));
-			director.withMind({ rethinkInterval: was });
+			setAll(was);
 		};
 	};
 	return {
@@ -46,9 +64,11 @@ export function rethinkDial<TEntity>(director:ArcDirector<TEntity>):Dial<Rethink
 		set: (pace) => {
 			const undo = kept();
 			runners.minds().forEach((mind) => own(mind, undefined));
-			director.withMind({ rethinkInterval: pace === 'default' ? undefined : pace });
+			setAll(pace);
 			return { ok: true, undo };
 		},
+		toJSON: () => tuned,
+		load: setAll,
 		setFor: (target, pace) => {
 			const mind = director.character(target)?.mind ?? director.collective(target)?.mind ?? director.gamemaster(target)?.mind;
 			if (!mind) {

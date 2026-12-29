@@ -171,7 +171,8 @@ function readStep(raw:unknown, verbs:VerbRegistry):Step {
 			if (!isRecord(choice) || typeof choice.name !== 'string') {
 				throw new ArcError('a choice is an object: {"name":"…","arc":[steps]}');
 			}
-			const name = freeChoiceName(choice.name, new Set(Object.keys(step.args)));
+			// A name is a word in Arc text: `run away` reads as `run_away`.
+			const name = freeChoiceName(choice.name.trim().replace(/\W+/g, '_') || 'choice', new Set(Object.keys(step.args)));
 			step.args[name] = readSteps(choice.arc, inside(name));
 		}
 	}

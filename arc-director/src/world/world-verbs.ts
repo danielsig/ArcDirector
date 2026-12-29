@@ -365,8 +365,8 @@ export function worldVerbs<TEntity>(on:On<TEntity>):Handlers<TEntity> {
 			if (someone) {
 				return someone;
 			}
-			// Wherever it says to take it from, one it carries is had already.
-			if (heldRows(world, call.runner.id)?.some((row) => (row.name ?? row.type) === item)) {
+			// Wherever it says to take it from, the very copy it carries is had already; another of its type is not.
+			if (heldRows(world, call.runner.id)?.some((row) => row.id === item)) {
 				return { status: 'ok', verb: 'pick_up', reason: `${item} already carried` };
 			}
 			// A `from` that names nothing is left out: it is looked for where it lies, and told so.

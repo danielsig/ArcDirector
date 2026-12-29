@@ -63,8 +63,10 @@ describe('DiceFeature', () => {
 		assert.throws(() => parseDice(`1d${MAX_SIDES + 1}`), /A die has 2 to 1000 sides/);
 		assert.throws(() => parseDice('1d1'), /A die has 2 to 1000 sides/);
 		assert.doesNotThrow(() => rollDice(`${MAX_DICE}d6`, seeded(1)));
-		assert.throws(() => rollDice(`${MAX_DICE}d6+1d4`, seeded(1)), /At most 100 dice in one call/);
-		assert.throws(() => rollDice('20d6', seeded(1), 6), /At most 100 dice in one call/, 'every roll counts');
+		assert.throws(() => rollDice(`${MAX_DICE}d6+1d4`, seeded(1)), /At most 100 dice, and 100 rolls, in one call/);
+		assert.throws(() => rollDice('20d6', seeded(1), 6), /At most 100 dice/, 'every roll counts');
+		assert.doesNotThrow(() => rollDice('7', seeded(1), MAX_DICE));
+		assert.throws(() => rollDice('7', seeded(1), MAX_DICE + 1), /100 rolls/, 'a roll of a plain number counts as one die');
 	});
 
 	it('is offered to a gamemaster by default and to no other mind, and withDice says whose instead', async () => {

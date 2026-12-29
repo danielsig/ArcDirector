@@ -9,8 +9,8 @@ export class TokenRoom {
 	/** Runs `work`, which needs `tokens` of the `whole` context, once they fit; `signal` ends the wait. */
 	public async run<T>(whole:number, tokens:number, work:()=>Promise<T>, signal?:AbortSignal):Promise<T> {
 		while (this._taken > 0 && this._taken + tokens > whole) {
-			await this.change(signal);
 			signal?.throwIfAborted();
+			await this.change(signal);
 		}
 		this._taken += tokens;
 		try {

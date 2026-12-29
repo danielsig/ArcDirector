@@ -483,6 +483,8 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	private readonly _doing = new Set<string>();
 	private readonly _actions = new Map<string, ControlAction<TEntity>>();
 	private readonly _panels = new Map<string, Panel>();
+	/** The panels the game's own hand put, by name, which a save that loads puts back ({@link load}). */
+	private readonly _gamePanels = new Map<string, Panel>();
 	/** The names of the panels on each thing, by its id. */
 	private readonly _onThing = new Map<string, Set<string>>();
 	/** What takes each panel's rows off as they come off ({@link ControlKind.put}), by the panel's name. */
@@ -571,12 +573,14 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (!made.ok) {
 			throw new Error(`ArcDirector: ${showNamingText(made.reason ?? 'refused')}`);
 		}
+		this._gamePanels.set(name, this._panels.get(name)!);
 		return this;
 	}
 
 	/** Takes the panel called `name` down, and the values its rows kept. */
 	public removePanel(name:string):this {
 		this.put(name, undefined);
+		this._gamePanels.delete(name);
 		return this;
 	}
 
@@ -1244,8 +1248,8 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 	}
 
 	/**
-	 * A save loads, or the runners are cleared: the panels minds put up come off, rows and all, and the layouts are the
-	 * game's own again, as the save's journal puts minds' up again; the game's own are put again once the runners are ({@link runnersWired}).
+	 * A save loads, or the runners are cleared: the panels minds put up come off, rows and all, and the panels and layouts
+	 * are the game's own again, as the save's journal puts minds' up again; the rows of the game's own are put again once the runners are ({@link runnersWired}).
 	 */
 	public override load():void {
 		for (const name of this._added) {
@@ -1255,6 +1259,11 @@ export class ControlsFeature<TEntity = unknown> extends Feature<TEntity> {
 		this._added.clear();
 		this._standing.clear();
 		this._held.clear();
+		for (const [name, panel] of this._gamePanels) {
+			if (this._panels.get(name) !== panel) {
+				this.put(name, panel);
+			}
+		}
 		this._layouts.clear();
 		this._gameLayouts.forEach((layout, what) => this._layouts.set(what, layout));
 	}

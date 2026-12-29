@@ -638,6 +638,56 @@ describe('Mover', () => {
 		assert.equal(steered, 1, 'it sets off once its way is found');
 	});
 
+	it('walks on along its route while its way is searched again, and the search counts as no time stuck', async () => {
+		const at = new Map<string, Vec>([['Ann', [0, 0]], ['Well', [40, 0]]]);
+		// A wall across the way, with its one gap far to the side: every search spreads wide.
+		const isWall = (point:Vec):boolean => Math.round(point[0]) === 20 && Math.round(point[1]) !== 15;
+		let heading:Vec | undefined;
+		let searching = false;
+		let stoppedWhileSearching = 0;
+		let now = 0;
+		const world:HostWorld<string> = {
+			find: (id) => id,
+			geometry: { axes: Axes.Plane, getPose: (id) => ({ point: at.get(id)! }), getReach: () => 1.2 },
+			routes: {
+				getNeighbors: (point) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => [Math.round(point[0]) + dx, Math.round(point[1]) + dz]),
+				getPassage: (who, from, to) => {
+					searching = true;
+					return isWall(to) || Math.abs(to[0]) > 45 || Math.abs(to[1]) > 20 ? undefined : {};
+				},
+				steerToward: (character, point) => {
+					heading = point;
+					return distance(at.get('Ann')!, point) < 0.05;
+				},
+				stop: () => {
+					stoppedWhileSearching += searching && heading ? 1 : 0;
+					heading = undefined;
+				},
+			},
+		};
+		const mover = new Mover(world, () => now);
+		let result:ArcResult | undefined;
+		void mover.go('Ann', { target: 'Well' }, 'go_to').then((r) => void (result = r));
+		/** Ticks for `seconds`, Ann walking a pace a second toward where she is steered. */
+		const walk = async (seconds:number):Promise<void> => {
+			for (const end = now + seconds; now < end; now += 1 / 60) {
+				searching = false;
+				mover.tick();
+				const me = at.get('Ann')!;
+				const gap = heading ? distance(me, heading) : 0;
+				at.set('Ann', gap <= 1 / 60 ? heading ?? me : me.map((v, i) => v + (heading![i] - v) / (60 * gap)));
+				await flush();
+			}
+		};
+		await walk(3);
+		assert.ok(heading, 'on its way');
+		stoppedWhileSearching = 0;
+		at.set('Well', [40, -10]);
+		await walk(20);
+		assert.equal(stoppedWhileSearching, 0, 'it never stood still for a search while it had a route');
+		assert.equal(result, undefined, 'still on its way, never stuck');
+	});
+
 	it('drives a character that starts beside a waypoint across a network, with a motor that stops short', async () => {
 		let me:Vec = [0.05, 0];
 		let to:Vec | undefined;
@@ -886,6 +936,17 @@ describe('stock world verbs', () => {
 		const { director } = await run(grid, 'pick_up(item=Torch, from=Pockets)', { kit: ['pick_up', 'wait'], before });
 		const result = director.character('Ann')!.lastResult;
 		assert.deepEqual([result?.status, showNamingText(result?.reason ?? '')], ['ok', 'Torch already carried']);
+		director.dispose();
+	});
+
+	it('picks up a second copy of a type it carries already', async () => {
+		const grid = new Grid().place('Ann', [0, 0]).place('Torch', [4, 0]);
+		grid.carry.set('Torch1', 'Ann');
+		const before = (d:ArcDirector<string>):void => {
+			d.withWorld({ ...d.world!, getInventory: (id) => ({ pockets: grid.inventoryOf(id).pockets!.map((row) => ({ ...row, type: 'Torch' })) }) });
+		};
+		const { director } = await run(grid, 'pick_up(Torch)', { kit: ['pick_up', 'wait'], before });
+		assert.equal(grid.carry.get('Torch'), 'Ann');
 		director.dispose();
 	});
 

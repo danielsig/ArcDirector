@@ -404,6 +404,10 @@ describe('RelaysFeature', () => {
 		assert.equal(await run('relay(DoorA, hall, hears=3, plays=3)'), 'ok');
 		building.undo();
 		assert.equal(relays.getRelay('DoorA'), undefined);
+		assert.equal(await run('relay(DoorC, hall)'), 'ok');
+		director.load(saved);
+		assert.equal(relays.getRelay('DoorC'), undefined, 'one made after the save is gone as it loads');
+		assert.ok(relays.getRelay('DoorA'), 'one made before it is there');
 		director.dispose();
 		const again = await built();
 		again.director.load(saved);

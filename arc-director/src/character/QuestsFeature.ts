@@ -81,6 +81,8 @@ export interface ThreadTries {
 	resetHolds?:boolean;
 	/** Game time of its next try, while it rests. */
 	due?:number;
+	/** The gate, by name, whose dice passed and whose judge has not answered yet: a load asks the judge again, with no new roll. */
+	judged?:string;
 	/** Its tries are spent, or every start it has was passed over for good: it will not begin. */
 	isClosed?:boolean;
 }
@@ -1412,7 +1414,7 @@ export class QuestsFeature<TEntity = unknown> extends Feature<TEntity> {
 		const query = typeof(args as { query?:unknown })?.query === 'string' ? (args as { query:string }).query.toLowerCase().trim() : '';
 		const ids = mind.thinksFor();
 		// One it has seen the board of, it can call to mind.
-		const known = (id:string, board:string):boolean => mind.persona.memory.all().some((row) => row.tags.includes(seenTag(board))) || internalsOf(this.director).watches.isBy(id, board);
+		const known = (id:string, board:string):boolean => internalsOf(mind.persona.memory).tagged(seenTag(board)).length > 0 || internalsOf(this.director).watches.isBy(id, board);
 		const found = this._quests.filter((q) => this.concerns(q, ids, known) && (!query || `${q.name} ${q.text}`.toLowerCase().includes(query)));
 		const rows = found.slice(0, this._rows).map((q) => (q.ended ? `Quest ${q.name}: ${q.text}; it ended: ${q.ended.ending}` : this.line([q], mind, ids).slice(2)));
 		const more = found.length > rows.length ? [`and ${found.length - rows.length} more quests: recall one by name`] : [];

@@ -2,14 +2,21 @@ import { MindScheduler, type MindQueueOpts, type ThoughtRow } from './scheduler.
 
 export type SimpleMindQueueOpts = MindQueueOpts;
 
-/** First come, first served. Watches still wake; they do not jump the line. */
+/**
+ * First come, first served. Watches still wake; they do not jump the line. A mind holds one place in it: a call that
+ * scores higher than the one it waits with (heard speech behind a rethink) takes over that place.
+ */
 export class SimpleMindQueue extends MindScheduler {
 	public override rankScore(mindID:string, raw:number):number {
 		return -(this.minds.get(mindID)?.seq ?? 0);
 	}
 
 	protected override insert(row:ThoughtRow):void {
-		if (this.rows.some((r) => r.mindID === row.mindID)) {
+		const at = this.rows.findIndex((r) => r.mindID === row.mindID);
+		if (at >= 0) {
+			if (row.score > this.rows[at]!.score) {
+				this.rows[at] = row;
+			}
 			return;
 		}
 		const mind = this.ensure(row.mindID);

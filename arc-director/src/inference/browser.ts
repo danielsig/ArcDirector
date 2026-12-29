@@ -613,7 +613,9 @@ export const { add: addWllama, get: getWllama } = providerShortcuts(Wllama, 'wll
 /**
  * A `fetch` that answers from the model in the page, as an OpenAI-style server would: chat completions as JSON, or a
  * stream of server-sent events whose cancel stops the model, and a decision model's System One answers
- * (`/systemone`). Anything else is not found, as on a server without it.
+ * (`/systemone`). Anything else is not found, as on a server without it. What the model in the page turns down (a
+ * grammar it cannot read) is answered 400 with its message, as a server answers, so the caller's fallbacks run; an
+ * abort still rejects.
  */
 export function inPageFetch(engine:()=>Promise<WllamaEngine> | undefined):typeof fetch {
 	return async (input, init) => {
@@ -623,34 +625,46 @@ export function inPageFetch(engine:()=>Promise<WllamaEngine> | undefined):typeof
 		if (!route || init?.method !== 'POST' || !ready) {
 			return new Response('not found', { status: 404 });
 		}
-		const body = JSON.parse(String(init.body)) as { [key:string]:unknown };
-		if (route === 'systemone') {
-			return json(await (await ready).createSystemOne({ state: body['state'], questions: body['questions'] }));
+		try {
+			return await answerInPage(route, JSON.parse(String(init.body)) as { [key:string]:unknown }, ready, init.signal ?? undefined);
 		}
-		const stop = new AbortController();
-		init.signal?.addEventListener('abort', () => stop.abort(init.signal?.reason));
-		const wllama = await ready;
-		const params = { ...body, abortSignal: stop.signal };
-		if (!body['stream']) {
-			return json(await wllama.createChatCompletion({ ...params, stream: false }));
+		catch (err:unknown) {
+			if (init.signal?.aborted) {
+				throw err;
+			}
+			return new Response(JSON.stringify({ error: { message: describe(err) } }), { status: 400, headers: { 'content-type': 'application/json' } });
 		}
-		const chunks = (await wllama.createChatCompletion({ ...params, stream: true }) as AsyncIterable<unknown>)[Symbol.asyncIterator]();
-		const encoder = new TextEncoder();
-		return new Response(new ReadableStream<Uint8Array>({
-			async pull(controller) {
-				const next = await chunks.next();
-				if (next.done) {
-					controller.enqueue(encoder.encode('data: [DONE]\n\n'));
-					controller.close();
-					return;
-				}
-				controller.enqueue(encoder.encode(`data: ${JSON.stringify(next.value)}\n\n`));
-			},
-			cancel() {
-				stop.abort();
-			},
-		}), { status: 200, headers: { 'content-type': 'text/event-stream' } });
 	};
+}
+
+/** {@link inPageFetch}'s answer on `route` from the model in the page. */
+async function answerInPage(route:'chat' | 'systemone', body:{ [key:string]:unknown }, ready:Promise<WllamaEngine>, signal:AbortSignal | undefined):Promise<Response> {
+	if (route === 'systemone') {
+		return json(await (await ready).createSystemOne({ state: body['state'], questions: body['questions'] }));
+	}
+	const stop = new AbortController();
+	signal?.addEventListener('abort', () => stop.abort(signal.reason));
+	const wllama = await ready;
+	const params = { ...body, abortSignal: stop.signal };
+	if (!body['stream']) {
+		return json(await wllama.createChatCompletion({ ...params, stream: false }));
+	}
+	const chunks = (await wllama.createChatCompletion({ ...params, stream: true }) as AsyncIterable<unknown>)[Symbol.asyncIterator]();
+	const encoder = new TextEncoder();
+	return new Response(new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			const next = await chunks.next();
+			if (next.done) {
+				controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+				controller.close();
+				return;
+			}
+			controller.enqueue(encoder.encode(`data: ${JSON.stringify(next.value)}\n\n`));
+		},
+		cancel() {
+			stop.abort();
+		},
+	}), { status: 200, headers: { 'content-type': 'text/event-stream' } });
 }
 
 /** A logged value as text: an `Error`, or an `ErrorEvent` (a worker that died), by its message, not `[object …]`. */

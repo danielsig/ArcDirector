@@ -39,5 +39,14 @@ describe('svgPathLines', () => {
 		assert.equal(svgPathLines('north wall'), undefined);
 		assert.equal(svgPathLines('M 1 2 L 3'), undefined);
 		assert.equal(svgPathLines('M 1 2'), undefined);
+		assert.equal(svgPathLines('M 0 0 L 5 5 Z 3 4'), undefined);
+	});
+
+	it('reads a huge curve or arc into a bounded number of points, ending where it says', () => {
+		for (const d of ['M 0 0 Q 1e9 1e9 2e9 0', 'M 0 0 A 1e12 1e12 0 1 1 1 0']) {
+			const [line] = svgPathLines(d)!;
+			assert.ok(line.length <= 10_001, `${d} is ${line.length} points`);
+		}
+		assert.deepEqual(svgPathLines('M 0 0 Q 1e9 1e9 2e9 0')![0].at(-1), [2e9, 0]);
 	});
 });

@@ -84,8 +84,14 @@ function withGrants(kit:Kit, grants:readonly Partial<Kit>[]):Kit {
 	}
 	const parts = [kit, ...grants];
 	const spawners = parts.filter((part) => part.verbs?.includes(SPAWN_VERB));
-	const kinds = spawners.some((part) => part.kinds === undefined) ? undefined : uniq(spawners.flatMap((part) => part.kinds ?? []));
-	return { ...kit, verbs: uniq(parts.flatMap((part) => part.verbs ?? [])), dials: uniq(parts.flatMap((part) => part.dials ?? [])), ...kinds ? { kinds } : {} };
+	const merged:Kit = { ...kit, verbs: uniq(parts.flatMap((part) => part.verbs ?? [])), dials: uniq(parts.flatMap((part) => part.dials ?? [])) };
+	if (spawners.some((part) => part.kinds === undefined)) {
+		delete merged.kinds;
+	}
+	else {
+		merged.kinds = uniq(spawners.flatMap((part) => part.kinds ?? []));
+	}
+	return merged;
 }
 
 /** What a runner needs from its host to run arcs. */
@@ -1421,7 +1427,8 @@ export abstract class ArcRunner<TEntity = unknown> {
 			this._reactionStep = { step, since: this.now };
 		}
 		else if (!this._law) {
-			const channel = channelOf(this.verbs.get(step.verb));
+			// The channel it took (`c.leftHand || c.rightHand` takes either), so two at once are each kept.
+			const channel = [...(this.arcSession?.holders ?? [])].find(([, holder]) => holder === step)?.[0] ?? channelOf(this.verbs.get(step.verb));
 			this._programSteps.set(channel, { step, since: this.now });
 			this._reactionStep = undefined;
 			const out = await this.doStep(step, body, granted, signal);

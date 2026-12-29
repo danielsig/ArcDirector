@@ -383,7 +383,7 @@ export class ArcDirector<TEntity = unknown> {
 			dispatcher: this._dispatcher,
 			readyThought: this._readyThought,
 			thoughtDue: (mindID, except) => this.thoughtDue(mindID, except),
-			pick: (runner, goal, choices, last) => this.pick(runner, goal, choices, last),
+			pick: (runner, goal, choices, last, names) => this.pick(runner, goal, choices, last, names),
 			systemOneOf: (runner) => this.systemOneOf(runner),
 			rulesFor: (mind) => sectionsOf({}, this._rules, mind),
 			isFailureRepaired: (failure) => this._isFailureRepaired(failure),
@@ -415,7 +415,7 @@ export class ArcDirector<TEntity = unknown> {
 		const after = this._features.findIndex((other) => other.order > feature.order);
 		this._features.splice(after < 0 ? this._features.length : after, 0, feature);
 		feature.install();
-		if (this._wired) {
+		if (this._runners.isWired) {
 			for (const { runner } of this._runners.rows.values()) {
 				feature.runnerAdded(runner);
 			}
@@ -1105,7 +1105,8 @@ export class ArcDirector<TEntity = unknown> {
 	public addCharacter(id:string, spec:CharacterSpec<TEntity> = {}):this {
 		const runners = this._runners;
 		runners.addSolo(id, spec);
-		if (this._wired) {
+		// While they are being wired (a feature's `load`), the spec is wired with the rest.
+		if (runners.isWired) {
 			runners.reportMissingNames([[id, spec]]);
 			runners.wireCharacter(id, spec);
 		}
@@ -1123,7 +1124,7 @@ export class ArcDirector<TEntity = unknown> {
 			runners.specs.set(characterID, character);
 		}
 		runners.collectiveSpecs.set(id, own);
-		if (this._wired) {
+		if (runners.isWired) {
 			runners.reportMissingNames([[id, own], ...Object.entries(own.characters).filter(([, c]) => c.kit)]);
 			runners.wireCollective(id, own);
 		}
@@ -1168,7 +1169,7 @@ export class ArcDirector<TEntity = unknown> {
 		const runners = this._runners;
 		runners.claimID(id);
 		runners.gamemasterSpecs.set(id, spec);
-		if (this._wired) {
+		if (runners.isWired) {
 			runners.reportMissingNames(spec.kit ? [[id, spec]] : []);
 			runners.wireGamemaster(id, spec);
 		}
@@ -1191,7 +1192,7 @@ export class ArcDirector<TEntity = unknown> {
 		const runners = this._runners;
 		runners.claimID(id);
 		runners.arcRunnerSpecs.set(id, spec);
-		if (this._wired) {
+		if (runners.isWired) {
 			runners.reportMissingNames([[id, spec]]);
 			runners.wireArcRunner(id, spec);
 		}
@@ -1485,9 +1486,10 @@ export class ArcDirector<TEntity = unknown> {
 		}
 	}
 
-	/** The mind the queue knows as `id`: a character's own, or a collective's. */
+	/** The mind the queue knows as `id`: a character's own, or that of any other runner (a collective, a gamemaster, a game's own). */
 	private mindByID(id:string):Mind<TEntity> | undefined {
-		return ownMindOf(this.character(id)) ?? this.collective(id)?.mind ?? this.gamemaster(id)?.mind;
+		const runner = this._runners.rows.get(id)?.runner;
+		return runner instanceof Character ? ownMindOf(runner) : runner?.mind;
 	}
 
 	/** Start every ready thought, best first: each waits for a slot of its model, ranked there by its score. */

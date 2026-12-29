@@ -3,6 +3,8 @@ import { describe, it } from 'node:test';
 import { hashEmbed } from '../inference/fake.js';
 import { FORGETFULNESS, FORGOTTEN, MemoryPool, MemoryStore, recallChance, type MemoryRecord } from './store.js';
 import { internalsOf } from '../internals.js';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 
 const HOUR = 3_600;
 const DAY = 24 * HOUR;
@@ -108,9 +110,47 @@ describe('MemoryPool', () => {
 		assert.deepEqual(loaded.view('Ann').all().map((r) => r.text), ['A cart passed', 'A dog barked']);
 		assert.equal(moved.knownBy.join(), 'Bob');
 	});
+
+	it('lets go of a memory its holders forgot, rewritten or not', async () => {
+		const pool = new MemoryPool({ maxEpisodic: () => 1 });
+		const extra = pool.view('Extra');
+		const first = new WeakRef(extra.add({ text: 'A cart rolled past.', timestamp: 0 }, 0));
+		const sighting = new WeakRef(extra.add({ text: 'Extra last saw Joe: walking', category: 'semantic', timestamp: 1 }, 1));
+		extra.add({ text: 'A dog barked.', timestamp: 1 }, 1);
+		const id = sighting.deref()!.id;
+		extra.rewrite(id, 'Extra last saw Joe: sitting');
+		extra.remove(id);
+		// Read, so its holder's list lets go too; then the next collection, once this turn is over, takes what nothing holds.
+		extra.all();
+		await new Promise((resolve) => setImmediate(resolve));
+		setFlagsFromString('--expose-gc');
+		(runInNewContext('gc') as ()=>void)();
+		assert.equal(first.deref(), undefined, 'the one forgotten past the cap');
+		assert.equal(sighting.deref(), undefined, 'the one rewritten, then forgotten');
+		assert.deepEqual(extra.all().map((r) => r.text), ['A dog barked.']);
+	});
+
+	it('finds the records its holders know by a tag they were kept with, the others\' and the dropped left out', () => {
+		const { bob, ann, hive } = street();
+		const joe = bob.add({ text: 'Bob last saw Joe.', tags: ['seen:Joe'], timestamp: 1 });
+		ann.add({ text: 'Ann last saw Joe.', tags: ['seen:Joe'], timestamp: 2 });
+		const gone = bob.add({ text: 'Bob saw Joe leave.', tags: ['seen:Joe'], timestamp: 3 });
+		bob.remove(gone.id);
+		assert.deepEqual(internalsOf(bob).tagged('seen:Joe'), [joe]);
+		assert.deepEqual(internalsOf(hive).tagged('seen:Joe').map((r) => r.text), ['Bob last saw Joe.', 'Ann last saw Joe.']);
+	});
 });
 
 describe('MemoryStore', () => {
+	it('recalls the most relevant first, the newer of two as relevant first', () => {
+		const store = new MemoryStore('Me');
+		store.add({ text: 'Bram stole my sword at the Mill and swore to sell it at the Forge.', tags: ['Bram', 'Mill', 'Forge', 'sword'], weight: 3, timestamp: 1 });
+		for (let day = 2; day < 6; day++) {
+			store.add({ text: `Bram walked by on day ${day}.`, tags: ['Bram'], timestamp: day });
+		}
+		assert.deepEqual(store.recall({ query: 'Where is my sword? Bram Mill Forge', k: 3 }).map((r) => r.timestamp), [1, 5, 4]);
+	});
+
 	it('recalls the newer of memories as relevant, newest first', () => {
 		const store = new MemoryStore('Me');
 		for (let round = 1; round <= 8; round++) {
@@ -282,6 +322,16 @@ describe('MemoryStore', () => {
 		assert.equal(sold.timestamp, 69 * DAY + 22 * HOUR);
 		assert.deepEqual(sold.tags, ['h22', 'h21', 'h20']);
 		assert.equal(sold.stability, 3);
+	});
+
+	it('folds a memory that rests on a fact only into one resting on the same, so it is forgotten as the fact ends', () => {
+		const store = new MemoryStore('Me');
+		store.add({ text: 'The well is poisoned.', category: 'semantic', timestamp: 1 }, 1);
+		store.add({ text: 'The well is poisoned.', category: 'semantic', timestamp: 2, restsOn: { quest: 'Cure' } }, 2);
+		store.forgetFaded(3);
+		assert.equal(store.all().length, 2);
+		store.forgetRestingOn({ quest: 'Cure' });
+		assert.deepEqual(store.all().map((r) => [r.text, r.restsOn]), [['The well is poisoned.', undefined]]);
 	});
 
 	it('forgets for each holder at its own forgetfulness', () => {

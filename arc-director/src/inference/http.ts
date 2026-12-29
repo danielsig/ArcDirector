@@ -274,6 +274,10 @@ function formValue(value:unknown):string {
 	return typeof value === 'string' ? value : JSON.stringify(value);
 }
 
+/** Times a chat that failed in a way that may pass is asked again; each waits {@link RETRY_WAIT_MS} longer than the last. */
+const MAX_RETRIES = 3;
+const RETRY_WAIT_MS = 350;
+
 function shouldRetry(status:number, body:string):boolean {
 	if (isVramError(body) || isContextOverflow(body)) {
 		return false;
@@ -954,9 +958,9 @@ export class HttpProvider implements InferenceProvider {
 		const reasoningOn = this.reasoningOn(req);
 		const reasoningModel = isReasoningModel(req.model);
 		let messages = req.messages;
-		// llama.cpp feeds a trailing assistant message to the JSON-schema grammar.
-		// A reasoning-tag or Harmony prefill starts with `<`, which empties that stack.
-		const isSchemaHeld = req.responseFormat !== undefined;
+		// llama.cpp feeds a trailing assistant message to the grammar, a JSON schema's or a GBNF one sent as it is.
+		// A reasoning-tag or Harmony prefill starts with `<`, which neither accepts.
+		const isSchemaHeld = req.responseFormat !== undefined || this.sentGrammar(req) !== undefined;
 		if (reasoningOn && reasoningModel) {
 			return messages;
 		}
@@ -1150,7 +1154,11 @@ export class HttpProvider implements InferenceProvider {
 		return headers;
 	}
 
-	/** Posts `req` over `wire`. Its reasoning is stopped at `stopAt` tokens when given, else at its budget. */
+	/**
+	 * Posts `req` over `wire`. Its reasoning is stopped at `stopAt` tokens when given, else at its budget. A server that
+	 * turns down part of it (a stream, a grammar, an effort) is asked again at once without that part; a failure that may
+	 * pass is asked again up to {@link MAX_RETRIES} times, each after a longer wait.
+	 */
 	private async postChat(wire:Wire, body:{ [key:string]:unknown }, req:ChatRequest, stopAt?:number):Promise<Got> {
 		const url = joinURL(this.baseURL, wire.path);
 		let lastErr:Error | undefined;
@@ -1158,12 +1166,23 @@ export class HttpProvider implements InferenceProvider {
 		// Streamed logprobs come in pieces; a scored answer is one token anyway.
 		let stream = !req.topLogprobs;
 		let grammarRefused:string | undefined;
-		for (let attempt = 0; attempt < 4; attempt++) {
+		let retries = 0;
+		let waited = 0;
+		/** Counts one more retry, where one is left. */
+		const retry = ():boolean => {
+			if (retries >= MAX_RETRIES) {
+				return false;
+			}
+			retries += 1;
+			return true;
+		};
+		for (;;) {
 			if (req.signal?.aborted) {
 				throw req.signal.reason instanceof Error ? req.signal.reason : new Error('aborted');
 			}
-			if (attempt > 0) {
-				await sleep(350 * attempt);
+			if (retries > waited) {
+				waited = retries;
+				await sleep(RETRY_WAIT_MS * retries);
 			}
 			const payload:{ [key:string]:unknown } = { ...body, stream, ...stream ? wire.streamFields : {} };
 			req.onRequest?.({ body: payload, path: url });
@@ -1188,7 +1207,7 @@ export class HttpProvider implements InferenceProvider {
 					stream = false;
 					continue;
 				}
-				if (isContextOverflow(`${msg} ${text}`) && shrinkForOverflow(body) && attempt < 3) {
+				if (isContextOverflow(`${msg} ${text}`) && shrinkForOverflow(body) && retry()) {
 					continue;
 				}
 				// A server that cannot read a grammar (a build without token rules, a reasoning tag that is no one token in this
@@ -1205,7 +1224,7 @@ export class HttpProvider implements InferenceProvider {
 					delete body['reasoning_effort'];
 					continue;
 				}
-				if (shouldRetry(res.status, text) && attempt < 3) {
+				if (shouldRetry(res.status, text) && retry()) {
 					continue;
 				}
 				throw lastErr;
@@ -1219,10 +1238,10 @@ export class HttpProvider implements InferenceProvider {
 				if (req.signal?.aborted) {
 					throw lastErr;
 				}
-				if (isContextOverflow(lastErr.message) && shrinkForOverflow(body) && attempt < 3) {
+				if (isContextOverflow(lastErr.message) && shrinkForOverflow(body) && retry()) {
 					continue;
 				}
-				if (stream && /stream ended without a response/.test(lastErr.message) && attempt < 3) {
+				if (stream && /stream ended without a response/.test(lastErr.message)) {
 					stream = false;
 					continue;
 				}
@@ -1232,7 +1251,6 @@ export class HttpProvider implements InferenceProvider {
 				silence.stop();
 			}
 		}
-		throw lastErr ?? new Error(`inference ${url} failed`);
 	}
 
 	private async post(url:string, body:{ [key:string]:unknown }):Promise<{ [key:string]:unknown }> {

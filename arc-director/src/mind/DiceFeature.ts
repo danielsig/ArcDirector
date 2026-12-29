@@ -7,7 +7,7 @@ import { defined, range, sum, sumBy } from '../utils/collections.js';
 import type { Mind } from './mind.js';
 import type { ToolSpec } from './mind-types.js';
 
-/** Most dice one call rolls, every term of every roll together. */
+/** Most dice one call rolls, every term of every roll together, and most rolls of it. */
 export const MAX_DICE = 100;
 /** Most sides a die has. */
 export const MAX_SIDES = 1000;
@@ -53,13 +53,14 @@ export function parseDice(notation:string):DiceTerm[] {
 
 /**
  * `notation` rolled `times` times with `random`, a line each, every die shown and then the total: `2d6+1: 4, 5 + 1 = 10`.
- * Throws as {@link parseDice} does, and past {@link MAX_DICE} dice in all.
+ * Throws as {@link parseDice} does, and past {@link MAX_DICE} dice in all or {@link MAX_DICE} rolls.
  */
 export function rollDice(notation:string, random:()=>number, times = 1):string {
 	const terms = parseDice(notation);
 	const dice = sumBy(terms, ({ count, sides }) => (sides === undefined ? 0 : count));
-	if (dice * times > MAX_DICE) {
-		throw new Error(`At most ${MAX_DICE} dice in one call.`);
+	// A roll of a plain number counts as one die, so `count` is capped too.
+	if (Math.max(1, dice) * times > MAX_DICE) {
+		throw new Error(`At most ${MAX_DICE} dice, and ${MAX_DICE} rolls, in one call.`);
 	}
 	const head = tidy(notation);
 	return range(times).map(() => {

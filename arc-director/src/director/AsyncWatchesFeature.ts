@@ -12,10 +12,15 @@ export interface AsyncWatchOptions {
 	queue?:number;
 }
 
-/** One question's runs: its last answer, when it was last asked, and the run under way or waiting. */
+/** A question no watch has read for this many of its intervals is forgotten, its answer with it. */
+const FORGOTTEN_AFTER_INTERVALS = 10;
+
+/** One question's runs: its last answer, when it was last asked and read, and the run under way or waiting. */
 interface Asked {
 	answer:unknown;
 	askedTimestamp?:number;
+	/** Game time a watch last read its answer. */
+	readTimestamp:number;
 	/** When the run under way started, on the wall clock (`performance.now()`). */
 	startedWallMs?:number;
 	/** Counts runs started: an answer from a run dropped past its timeout is not kept. */
@@ -27,14 +32,17 @@ interface Asked {
 /**
  * Async watches: a watch that calls an async function (`seems` is the first) reads that function's last answer at once,
  * and the question is asked again in the background once it is due. A run still going is never cancelled or restarted
- * by the next interval; only past its timeout is it dropped and started again. At most one run waits per question, and
- * identical questions (the same key) share one run.
+ * by the next interval; only past its timeout is it dropped and started again, which any question asked notices. At most
+ * one run waits per question, identical questions (the same key) share one run, and a question no watch reads any more
+ * is forgotten.
  */
 export class AsyncWatchesFeature<TEntity = unknown> extends Feature<TEntity> {
 	private _options:Required<AsyncWatchOptions> = { interval: 2, timeoutMs: 30_000, queue: 2 };
 	private readonly _asked = new Map<string, Asked>();
 	private readonly _waiting:string[] = [];
 	private _running = 0;
+	/** Game time questions unread were last forgotten. */
+	private _sweptTimestamp = 0;
 
 	public configure(options:AsyncWatchOptions):this {
 		this._options = { ...this._options, ...defined(options) };
@@ -46,17 +54,13 @@ export class AsyncWatchesFeature<TEntity = unknown> extends Feature<TEntity> {
 	 * when a place in the queue frees.
 	 */
 	public answer<T>(key:string, ask:()=>Promise<T>):T | undefined {
-		const asked = this._asked.get(key) ?? { answer: undefined, run: 0, state: 'idle', ask };
-		asked.ask = ask;
-		this._asked.set(key, asked);
 		const now = this.director.time;
-		if (asked.state === 'running' && performance.now() - (asked.startedWallMs ?? 0) > this._options.timeoutMs) {
-			// Past its timeout: dropped, and its place goes to what waits.
-			asked.state = 'idle';
-			asked.run += 1;
-			this._running -= 1;
-			this.pump();
-		}
+		this.dropTimedOut();
+		this.forgetUnread(now);
+		const asked = this._asked.get(key) ?? { answer: undefined, readTimestamp: now, run: 0, state: 'idle', ask };
+		asked.ask = ask;
+		asked.readTimestamp = now;
+		this._asked.set(key, asked);
 		if (asked.state === 'idle' && (asked.askedTimestamp === undefined || now - asked.askedTimestamp >= this._options.interval)) {
 			asked.state = 'waiting';
 			this._waiting.push(key);
@@ -76,6 +80,39 @@ export class AsyncWatchesFeature<TEntity = unknown> extends Feature<TEntity> {
 		this._asked.clear();
 		this._waiting.length = 0;
 		this._running = 0;
+		this._sweptTimestamp = this.director.time;
+	}
+
+	/** Drop every run past its timeout, so it may start again, and give its place to what waits. */
+	private dropTimedOut():void {
+		if (this._running === 0) {
+			return;
+		}
+		const wallMs = performance.now();
+		for (const asked of this._asked.values()) {
+			if (asked.state === 'running' && wallMs - (asked.startedWallMs ?? 0) > this._options.timeoutMs) {
+				asked.state = 'idle';
+				asked.run += 1;
+				this._running -= 1;
+			}
+		}
+		this.pump();
+	}
+
+	/** Forget the questions no watch has read for {@link FORGOTTEN_AFTER_INTERVALS} intervals, but for runs under way; at most once an interval. */
+	private forgetUnread(now:number):void {
+		const after = FORGOTTEN_AFTER_INTERVALS * this._options.interval;
+		if (now - this._sweptTimestamp < this._options.interval) {
+			return;
+		}
+		this._sweptTimestamp = now;
+		for (const [key, asked] of this._asked) {
+			if (asked.state !== 'running' && now - asked.readTimestamp > after) {
+				this._asked.delete(key);
+			}
+		}
+		const waiting = this._waiting.filter((key) => this._asked.has(key));
+		this._waiting.splice(0, this._waiting.length, ...waiting);
 	}
 
 	/** Start what waits, while there is room. */

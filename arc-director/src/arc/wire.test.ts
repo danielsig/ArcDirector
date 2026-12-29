@@ -273,6 +273,8 @@ describe('Arc JSON', () => {
 		const arc = parseArc({ steps: [{ verb: 'choose', goal: 'hold', choices: [{ name: 'stand', arc: [{ verb: 'wait' }] }, { name: 'stand', arc: [{ verb: 'follow', target: 'Raider' }] }] }] }, registry);
 		assert.equal((arc[0].args.stand as Arc)[0].verb, 'wait');
 		assert.equal((arc[0].args.stand_2 as Arc)[0].verb, 'follow', 'a name taken is numbered');
+		const named = parseArc({ steps: [{ verb: 'choose', goal: 'stay safe', choices: [{ name: 'run away', arc: [{ verb: 'wait' }] }, { name: 'goal', arc: [{ verb: 'wait' }] }, { name: ' ', arc: [{ verb: 'wait' }] }] }] }, registry);
+		assert.deepEqual(Object.keys(named[0].args), ['goal', 'run_away', 'goal_2', 'choice'], 'a name is made a word of its own');
 		assert.throws(() => parseArc({ steps: [{ verb: 'choose', goal: 'hold', choices: [[{ verb: 'wait' }]] }] }, registry), /a choice is an object/);
 		const group = parseArc({ steps: [{ verb: 'group', arc: [{ verb: 'wait' }], then: 'always' }, { verb: 'wait' }] }, registry);
 		assert.equal(group[0].verb, 'group');

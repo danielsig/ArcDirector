@@ -1,7 +1,7 @@
 import { isRecord } from '../json.js';
 import { loadedCopies, readLoadConfig, type HttpLoadConfig } from './load-config.js';
 import type { Sampling } from './provider.js';
-import { maxBy } from '../utils/collections.js';
+import { getOrAdd, maxBy } from '../utils/collections.js';
 
 export enum ReasoningOff {
 	NoThink = 'no_think',
@@ -436,12 +436,16 @@ export function pickSingleChatModel(
 	return maxBy(pool, (m) => modelGrade(m.id))?.id;
 }
 
-/** Catalog addresses that answered 404: a server without LM Studio's own routes is not asked for them again. */
-const NOT_FOUND = new Set<string>();
+/**
+ * The catalog addresses that answered 404, by server root: a server without LM Studio's own routes is not asked for
+ * them again while it answers on another. A root that gives no catalog at all is asked every one again next time, so a
+ * server started there since (LM Studio after another) is read in full.
+ */
+const NOT_FOUND = new Map<string, Set<string>>();
 
 function catalogURLs(root:string):string[] {
-	const r = root.replace(/\/+$/, '');
-	return [`${r}/api/v1/models`, `${r}/api/v0/models`, `${r}/v1/models`].filter((url) => !NOT_FOUND.has(url));
+	const missing = NOT_FOUND.get(root);
+	return [`${root}/api/v1/models`, `${root}/api/v0/models`, `${root}/v1/models`].filter((url) => !missing?.has(url));
 }
 
 /** Native `/api/v0/models` includes `state`; `/v1/models` often does not. */
@@ -451,8 +455,9 @@ export async function fetchModelCatalog(
 ):Promise<ModelInfo[]> {
 	const timeoutMs = opts.timeoutMs ?? 4000;
 	const get = opts.fetch ?? fetch;
+	const base = root.replace(/\/+$/, '');
 	let fallback:ModelInfo[] = [];
-	for (const url of catalogURLs(root)) {
+	for (const url of catalogURLs(base)) {
 		try {
 			const res = await get(url, {
 				headers: opts.headers,
@@ -460,7 +465,7 @@ export async function fetchModelCatalog(
 			});
 			if (!res.ok) {
 				if (res.status === 404) {
-					NOT_FOUND.add(url);
+					getOrAdd(NOT_FOUND, base, () => new Set<string>()).add(url);
 				}
 				continue;
 			}
@@ -478,6 +483,9 @@ export async function fetchModelCatalog(
 		catch {
 			continue;
 		}
+	}
+	if (fallback.length === 0) {
+		NOT_FOUND.delete(base);
 	}
 	return fallback;
 }

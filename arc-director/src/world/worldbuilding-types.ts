@@ -370,6 +370,8 @@ export interface BuildStep {
 	verb:string;
 	args:{ [arg:string]:JsonValue };
 	seed:number;
+	/** Its place in the order every step was made in, kept through a save: what a commit of the map's history marks. */
+	serial:number;
 	/** Where each thing it put down stood once settled, in the order made: a replay puts them there again, asking nothing. */
 	poses?:Pose[];
 	/** The points it runs through ({@link Placement.path}), as worked out: a replay asks nothing. */

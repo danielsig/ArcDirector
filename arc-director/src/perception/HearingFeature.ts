@@ -11,7 +11,7 @@ import { AUDIBLE, clarityAt, DEFAULT_HEARING, heardText, LOUD, loudnessAfter, lo
 import { SightFeature } from './SightFeature.js';
 import { hand, internalsOf } from '../internals.js';
 import { DEFAULT_SOUND_WAYS, soundPath, type SoundWays } from './sound-path.js';
-import { uniq } from '../utils/collections.js';
+import { sum, uniq } from '../utils/collections.js';
 import { clamp } from '../utils/numbers.js';
 
 /**
@@ -22,6 +22,9 @@ type Made<TEntity> = { from:string | Vec; sound:Sound; at:number; told:Map<ArcRu
 
 /** How it is heard at one listener, and the way it came. */
 type Heard = { level:number; source:SoundSource; muffled:boolean; via?:Vec; length?:number };
+
+/** The noise at a listener: each sound's share of it, by key, and their sum. */
+type Noise = { total:number; levels:Map<string, number> };
 
 /** Seconds between the checks of whether a sound going on now wakes someone it did not. */
 const POLL_SECONDS = 1;
@@ -79,6 +82,11 @@ export class HearingFeature<TEntity = unknown> extends Feature<TEntity> {
 	/** Each noisy verb's help as it was registered, before this added how far its sound carries. */
 	private readonly _baseHelp = new Map<string, string | undefined>();
 	private _polledAt = -Infinity;
+	/**
+	 * While a poll runs: the noise at each listener it asked, each sound's share by key and their sum, so one poll reads
+	 * every sound at each listener once however many sounds it hears; none for a listener with no place.
+	 */
+	private _pollNoise:Map<string, Noise | undefined> | undefined;
 	private _masking = 0.25;
 	private _intelligible = 1;
 
@@ -206,8 +214,20 @@ export class HearingFeature<TEntity = unknown> extends Feature<TEntity> {
 		for (const [key, made] of this._sounds) {
 			if (now - made.at >= (made.sound.seconds ?? 0)) {
 				this._sounds.delete(key);
-				continue;
 			}
+		}
+		this._pollNoise = new Map();
+		try {
+			this.pollSounds();
+		}
+		finally {
+			this._pollNoise = undefined;
+		}
+	}
+
+	/** Each sound going on wakes whoever it is loud for now, heard at its closest since the last poll ({@link afterMoves}). */
+	private pollSounds():void {
+		for (const [key, made] of this._sounds) {
 			if (made.masks) {
 				continue;
 			}
@@ -240,24 +260,34 @@ export class HearingFeature<TEntity = unknown> extends Feature<TEntity> {
 	 * dim it; no way round is searched, a party being mostly in the open). Undefined when it has no place.
 	 */
 	private noiseAt(listenerID:string, except:string):number | undefined {
+		const polled = this._pollNoise;
+		if (polled && !polled.has(listenerID)) {
+			polled.set(listenerID, this.noiseOf(listenerID));
+		}
+		const noise = polled ? polled.get(listenerID) : this.noiseOf(listenerID);
+		return noise && Math.max(0, noise.total - (noise.levels.get(except) ?? 0));
+	}
+
+	/** Every sound going on as heard straight at character `listenerID` ({@link noiseAt}). Undefined when it has no place. */
+	private noiseOf(listenerID:string):Noise | undefined {
 		const world = this.director.world;
 		const here = this.pointOf(listenerID);
 		if (!world || !here) {
 			return undefined;
 		}
-		let noise = 0;
+		const levels = new Map<string, number>();
 		for (const [key, { from, sound, at }] of this._sounds) {
 			const point = this.pointOf(from);
-			if (key === except || !point || from === listenerID || this._masking <= 0) {
+			if (!point || from === listenerID || this._masking <= 0) {
 				continue;
 			}
 			const loudness = loudnessAfter(sound, this.director.time - at);
 			const level = typeof this._range === 'function'
 				? loudness * this._range(listenerID, typeof from === 'string' ? { id: from, point } : { point })
 				: loudness * clarityAt(distance(point, here), this._range) * clarityOf(world, Medium.Sound, point, here);
-			noise += Math.min(1, level);
+			levels.set(key, Math.min(1, level));
 		}
-		return noise;
+		return { total: sum([...levels.values()]), levels };
 	}
 
 	/** Its help lines say it again, once it is added. */

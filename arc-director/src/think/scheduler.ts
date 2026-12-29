@@ -106,7 +106,10 @@ export type MindQueue = {
 	noteResult(mindID:string):void;
 	/** Time passes; with `catalogs`, every mind's watches are sampled too (the director passes them on its `withIntervals` `think`). */
 	tick(dt:number, catalogs?:WatchCatalogs):ThoughtRow[];
+	/** Its queued thoughts are dropped and its running one aborted; it stays known, and thinks when next called for. */
 	drop(mindID:string):void;
+	/** As {@link drop}, and all else known of it goes too: joining again, it is a new mind, with its opening thought. */
+	forget(mindID:string):void;
 };
 
 export type MindState = {
@@ -432,6 +435,13 @@ export abstract class MindScheduler implements MindQueue {
 	public drop(mindID:string):void {
 		this.abortThought(mindID);
 		this.rows = this.rows.filter((r) => r.mindID !== mindID);
+	}
+
+	public forget(mindID:string):void {
+		this.drop(mindID);
+		this.minds.delete(mindID);
+		this.inflight.delete(mindID);
+		this.executing.delete(mindID);
 	}
 
 	protected abstract prune():void;

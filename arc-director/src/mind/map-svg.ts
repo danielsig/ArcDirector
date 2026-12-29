@@ -170,7 +170,7 @@ export function traceColors(tiles:readonly (readonly (number | undefined)[])[], 
 					continue;
 				}
 				// Where the blurred land falls to half, between this cell's middle and the next one's.
-				const [inside, beyond] = isOnMap(r, c) ? [shareOf(colors, color, across, row, column), shareOf(colors, color, across, r, c)] : [1, 0];
+				const [inside, beyond] = isOnMap(r, c) ? [shareOf(colors, columns, color, across, row, column), shareOf(colors, columns, color, across, r, c)] : [1, 0];
 				// A strip one cell wide on either side keeps its border on the cell side, so the blur does not thin it away.
 				const isThin = isOnMap(r, c) && ((isOnMap(2 * row - r, 2 * column - c) && at(2 * row - r, 2 * column - c) !== color) || (isOnMap(2 * r - row, 2 * c - column) && at(2 * r - row, 2 * c - column) !== across));
 				const t = inside === beyond || isThin ? 0.5 : clamp((inside - 0.5) / (inside - beyond), 0, 1);
@@ -203,13 +203,12 @@ export function traceColors(tiles:readonly (readonly (number | undefined)[])[], 
 /**
  * How much of a cell's neighborhood (blurred as {@link NEAR} weighs it) is `color` rather than `across`, from 0 to 1:
  * other colors count for neither, so a third one near does not move the border between these two. The map's edge goes
- * on as its last cells.
+ * on as its last cells, `columns` wide (its longest row).
  */
-function shareOf(colors:readonly (readonly (number | undefined)[])[], color:number, across:number | undefined, row:number, column:number):number {
-	const [rows, columns] = [colors.length, Math.max(...colors.map((line) => line.length))];
+function shareOf(colors:readonly (readonly (number | undefined)[])[], columns:number, color:number, across:number | undefined, row:number, column:number):number {
 	let [own, both] = [0, 0];
 	for (const { at: [r, c], weight } of NEAR) {
-		const here = colors[clamp(row + r, 0, rows - 1)]?.[clamp(column + c, 0, columns - 1)];
+		const here = colors[clamp(row + r, 0, colors.length - 1)]?.[clamp(column + c, 0, columns - 1)];
 		own += here === color ? weight : 0;
 		both += here === color || here === across ? weight : 0;
 	}

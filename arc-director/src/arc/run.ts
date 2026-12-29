@@ -108,8 +108,8 @@ export type ArcSession = {
 	races:Race[];
 	/** Stops the host step running now, or the one about to start: when a reaction takes over, or the program is replaced. */
 	stepStop?:AbortController;
-	/** Who holds each channel (`VerbDef.channels`) now, shared by the parts of `A while B`: a step waits for its own. */
-	holders:Map<string, unknown>;
+	/** The step that holds each channel (`VerbDef.channels`) now, shared by the parts of `A while B`: a step waits for its own. */
+	holders:Map<string, Step>;
 	/** The channels a step holds beside its verb's (`channel`): a line said far off walks first, so the body too. */
 	extraChannels?:(step:Step, channel:string)=>string[];
 	/** The reactions running now, outermost first. */

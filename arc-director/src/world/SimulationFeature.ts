@@ -86,12 +86,18 @@ export class SimulationFeature<TEntity = unknown> extends Feature<TEntity> {
 	/** Before the judges, which read its reports. */
 	public override readonly order = 90;
 	private _options:SimulationOptions<TEntity> = {};
-	/** The measures of each trial played, by what it was asked. */
+	/** The measures of each trial played, by what it was asked, since it was last configured or a save loaded. */
 	private readonly _played = new Map<string, SimMeasures>();
 
 	public configure(options:SimulationOptions<TEntity>):this {
 		this._options = { ...this._options, ...defined(options) };
+		this._played.clear();
 		return this;
+	}
+
+	/** A save loads: the world its trials were asked from is another, so each is played anew. */
+	public override load():void {
+		this._played.clear();
 	}
 
 	public override isReviewed(mind:Mind<TEntity>, step:Step):boolean {
@@ -136,7 +142,10 @@ export class SimulationFeature<TEntity = unknown> extends Feature<TEntity> {
 		if (!asked || signal.aborted) {
 			return undefined;
 		}
-		const measures = await this.play(asked);
+		const measures = await this.play(asked, signal);
+		if (!measures) {
+			return undefined;
+		}
 		const report = `${partLabel({ steps: [step], reason: '' })} tried in ${asked.template} (${this.template(asked.template).help}), ${measures.runs} runs: ${Object.entries(measures).filter(([name]) => name !== 'runs').map(([name, n]) => `${name} ${n}`).join(', ')}`;
 		return { report, passed: this._options.passes?.[asked.template]?.(measures) ?? true };
 	}
@@ -168,25 +177,31 @@ export class SimulationFeature<TEntity = unknown> extends Feature<TEntity> {
 
 	/**
 	 * `asked`'s runs, one fresh stage each, and its measures summed over them. Each run is logged, its measures and what
-	 * the stage tells of it ({@link SimStage.account}), and so is all its own director logs, under `Simulation`.
+	 * the stage tells of it ({@link SimStage.account}), and so is all its own director logs, under `Simulation`. None
+	 * once `signal` aborts: no run starts after.
 	 */
-	private async play(asked:SimCall):Promise<SimMeasures> {
+	private async play(asked:SimCall, signal:AbortSignal):Promise<SimMeasures | undefined> {
 		const key = JSON.stringify([asked.template, asked.runs ?? RUNS, asked.setup]);
 		const known = this._played.get(key);
 		if (known) {
 			return known;
 		}
-		const measures = await this.playAll(asked);
-		this._played.set(key, measures);
+		const measures = await this.playAll(asked, signal);
+		if (measures) {
+			this._played.set(key, measures);
+		}
 		return measures;
 	}
 
 	/** `asked`'s runs played, as {@link play} tells. */
-	private async playAll(asked:SimCall):Promise<SimMeasures> {
+	private async playAll(asked:SimCall, signal:AbortSignal):Promise<SimMeasures | undefined> {
 		const template = this.template(asked.template);
 		const runs = asked.runs ?? RUNS;
 		const read:{ [measure:string]:number }[] = [];
 		for (const run of range(runs)) {
+			if (signal.aborted) {
+				return undefined;
+			}
 			const stage = await this._options.world!.stage(asked.template, asked.setup, seedOf(`${asked.template} ${run}`, Math.round(this.director.time * 1000)));
 			const name = `Simulation ${asked.template} ${run + 1}/${runs}`;
 			stage.director.onLog((entry) => this.director.log({ ...entry, name: `${name} · ${entry.name}` }));

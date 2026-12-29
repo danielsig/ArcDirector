@@ -5,7 +5,7 @@ import { MAX_CHAT_OPTIONS, ModelSystemOne, type PickChat, type PickTurn } from '
 import { DEFAULT_MAX_OPTIONS_PER_PICK } from '../character/choice.js';
 import { emptyInferClock, type DirectorLog, type InferClock } from './director-types.js';
 import { isChatModel, type ModelProvider, type ProvidedModel } from './ModelProvider.js';
-import { URGENT, type ModelChat, type ModelLeases, type ModelRun } from './ModelSlots.js';
+import { URGENT, type ModelChat, type ModelLeases, type ModelRun, type ModelSlots } from './ModelSlots.js';
 import { compact, uniq } from '../utils/collections.js';
 import { ModelRole } from './ModelRole.js';
 
@@ -145,7 +145,7 @@ export class ModelRegistry {
 		const turns:PickTurn[] = [];
 		const leased = this.has(own) && !this.held(own).provider.systemOne ? this.exact(own) : undefined;
 		const ask:PickAsker = async (state, goal, criteria) => {
-			const answer = await this.askEach(own, state, goal, criteria, { thread, turns: [...turns] }, chat, leased && own);
+			const answer = await this.askEach(own, state, goal, criteria, { thread, turns: [...turns] }, chat, leased?.slots);
 			if (answer.name !== undefined) {
 				turns.push({ criteria, picked: answer.name });
 			}
@@ -164,8 +164,11 @@ export class ModelRegistry {
 		return this.askEach(own, state, goal, criteria, undefined, chat);
 	}
 
-	/** {@link pick}, each handed `said`, the decision's questions before; `held`: the role whose slot the caller holds already. */
-	private async askEach(own:string, state:string, goal:string, criteria:{ [criterion:string]:string }, said:PickChat | undefined, chat?:string, held?:string):Promise<PickAnswer> {
+	/**
+	 * {@link pick}, each handed `said`, the decision's questions before; `held`: the slots the caller holds one of already,
+	 * which every role on that model (another role with its id) answers on.
+	 */
+	private async askEach(own:string, state:string, goal:string, criteria:{ [criterion:string]:string }, said:PickChat | undefined, chat?:string, held?:ModelSlots):Promise<PickAnswer> {
 		const now = performance.now();
 		const others = this.roles.filter((role) => this.exact(role)?.decision && (this._systemOneRest.get(role) ?? 0) <= now);
 		const asked = compact(uniq([own, ...others, this.live(chat)?.name]));
@@ -180,7 +183,8 @@ export class ModelRegistry {
 				const systemOne = this.held(by).provider.systemOne;
 				const ask = ():Promise<string> => (systemOne ?? new ModelSystemOne(() => ({ ...this.need(by), provider: this.held(by).logged }))).pick(state, goal, criteria, said);
 				// A model's pick takes one of its slots, ahead of every thought.
-				const name = await (systemOne || by === held ? ask() : this.need(by).run(URGENT, ask));
+				const model = systemOne ? undefined : this.need(by);
+				const name = await (!model || model.slots === held ? ask() : model.run(URGENT, ask));
 				if (Object.hasOwn(criteria, name)) {
 					return { name, by, misses };
 				}

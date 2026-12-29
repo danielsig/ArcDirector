@@ -4,6 +4,8 @@ import type { Vec } from './world-types.js';
 
 /** About how far apart the points a curve is read into lie, in the path's units. */
 export const CURVE_STEP = 0.5;
+/** The most points one curve or arc is read into, so a huge one stays a line of bounded length. */
+const MAX_CURVE_STEPS = 10_000;
 
 const COMMAND = /[MmLlHhVvCcSsQqTtAaZz]/;
 const TOKENS = /[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
@@ -35,7 +37,8 @@ export function svgPathLines(d:string):Vec[][] | undefined {
 		}
 		const upper = command?.toUpperCase();
 		const arity = upper === undefined ? undefined : ARITY[upper];
-		if (arity === undefined || (arity > 0 && !hasNumbers(tokens, i, arity))) {
+		// A close takes no numbers, so one after it does not read.
+		if (arity === undefined || (arity > 0 && !hasNumbers(tokens, i, arity)) || (arity === 0 && i < tokens.length && !COMMAND.test(tokens[i]))) {
 			return undefined;
 		}
 		const isRelative = command !== upper;
@@ -120,7 +123,7 @@ function mirrored(control:Control | undefined, at:Vec, isCubic:boolean):Vec {
 /** A Bézier curve through its control points, read into points past the first. */
 function bezier(points:readonly Vec[]):Vec[] {
 	const reach = points.slice(1).reduce((sum, p, k) => sum + Math.hypot(p[0] - points[k][0], p[1] - points[k][1]), 0);
-	const steps = Math.max(1, Math.ceil(reach / CURVE_STEP));
+	const steps = Math.min(MAX_CURVE_STEPS, Math.max(1, Math.ceil(reach / CURVE_STEP)));
 	return Array.from({ length: steps }, (unused, k) => casteljau(points, (k + 1) / steps));
 }
 
@@ -163,7 +166,7 @@ function arc(from:Vec, rx:number, ry:number, degrees:number, isLarge:boolean, is
 	if (!isClockwise && sweep > 0) {
 		sweep -= 2 * Math.PI;
 	}
-	const steps = Math.max(1, Math.ceil(Math.abs(sweep) * Math.max(a, b) / CURVE_STEP));
+	const steps = Math.min(MAX_CURVE_STEPS, Math.max(1, Math.ceil(Math.abs(sweep) * Math.max(a, b) / CURVE_STEP)));
 	return Array.from({ length: steps }, (unused, k):Vec => {
 		if (k === steps - 1) {
 			return to;

@@ -801,7 +801,7 @@ export class Dispatcher<TEntity> {
 	 */
 	private goneSince(voice:ArcRunner<TEntity>, id:string):string | undefined {
 		const name = voice.mind?.nameOf(id) ?? id;
-		return voice.persona.memory.all().some((row) => row.tags.includes(seenTag(id))) ? `${name} is gone since you looked` : undefined;
+		return internalsOf(voice.persona.memory).tagged(seenTag(id)).length > 0 ? `${name} is gone since you looked` : undefined;
 	}
 
 	/**

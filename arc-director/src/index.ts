@@ -133,7 +133,7 @@ export { ThreadState, type Story, type StoryCharacter, type StoryGate, type Stor
 export { WorldbuildingFeature, WORLDBUILDING_VERB_DEFS, type WorldbuildingJSON, type WorldbuildingOptions } from './world/WorldbuildingFeature.js';
 export { alongPath } from './world/formation.js';
 export { Ground, type GroundNames } from './world/points.js';
-export { DialsFeature } from './world/DialsFeature.js';
+export { DialsFeature, type DialsJSON } from './world/DialsFeature.js';
 export { ItemBehaviorsFeature, type ItemBehavior, type ItemEffect, type ItemKinds, type MadeItem } from './world/ItemBehaviorsFeature.js';
 export { isSameState, REMAINING, type ItemValue } from './world/item-state.js';
 export { RecipesFeature, type Making, type Recipe } from './world/RecipesFeature.js';

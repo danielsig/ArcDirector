@@ -556,6 +556,12 @@ describe('choose', () => {
 		assert.throws(() => parseArcText(`choose("hold", ${many})`, verbs()), ArcError);
 	});
 
+	it('numbers a choice label that is reserved or taken, as a reply\'s JSON is read', () => {
+		const [choose] = parseArcText('choose("hold") {\n\tgoal: wait(1)\n\tuntil: wait(2)\n\ta: wait(3)\n\ta: wait(4)\n}', verbs());
+		assert.deepEqual(Object.keys(choose.args), ['goal', 'goal_2', 'until_2', 'a', 'a_2']);
+		assert.equal(choose.args.goal, 'hold');
+	});
+
 	it('leaves every other verb closed to unknown keys', () => {
 		assert.throws(() => parseArcText('wait(hold=wait())', verbs()), ArcError);
 	});

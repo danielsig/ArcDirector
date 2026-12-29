@@ -207,7 +207,7 @@ export class LandSurvey implements GroundNames {
 	 * Names the landmarks {@link lines} would first show round `from`, by asking the model on `chat` in one request for a
 	 * name of two words each that fits its ground (`RiverBank`), unless the options say `pins`. A name that is not two
 	 * words, or is another's, is left out, and that landmark takes `Pin` and a number as it is shown; a failed request
-	 * leaves them all so.
+	 * leaves them all so. One named while the model answers (by another naming, or a load) keeps that name.
 	 */
 	public async nameSites(from:Vec | undefined, chat:ModelChat):Promise<void> {
 		if (this._options.naming === 'pins') {
@@ -232,7 +232,7 @@ export class LandSurvey implements GroundNames {
 		}
 		fresh.forEach((site, i) => {
 			const name = names[i];
-			if (typeof name === 'string' && TWO_WORDS.test(name) && !this.isTaken(name)) {
+			if (typeof name === 'string' && TWO_WORDS.test(name) && !this._names.has(site.id) && !this.isTaken(name)) {
 				this.give(site.id, name);
 			}
 		});

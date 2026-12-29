@@ -2,6 +2,7 @@ import { firstStep, isArc, verbsInside, type Arc, type Step, type StepArg } from
 import { argKind, type VerbRegistry, type VerbSpec } from './stock-verbs.js';
 import { parse } from '../expr/expr-parse.js';
 import { PICK_FUNCTION, type Ast } from '../expr/expr-types.js';
+import { splitTop } from './tool-syntax.js';
 
 /**
  * `choose(goal, name=arc, …)`: a System One model picks one arc by name. Every arg but `goal` is a choice;
@@ -18,6 +19,17 @@ export const DEFAULT_MIN_CHOICES = 3;
 export interface ChoiceCount {
 	min:number;
 	max?:number;
+}
+
+/**
+ * The fewest and most choices a `choose` of `count` holds, at least one, and the most winning over the fewest, as the
+ * validator reads them. Throws for a most below one, which no `choose` can meet.
+ */
+export function choiceRange(count:ChoiceCount):ChoiceCount {
+	if (count.max !== undefined && !(count.max >= 1)) {
+		throw new Error(`a choose takes one choice or more, not at most ${count.max}`);
+	}
+	return { min: Math.max(1, Math.min(count.min, count.max ?? Infinity)), ...count.max === undefined ? {} : { max: count.max } };
 }
 
 /** Jev's cap on criteria in one question. */
@@ -122,32 +134,7 @@ function markedList(value:string):PickSlot | undefined {
 		return undefined;
 	}
 	const inner = text.slice(PICK_FUNCTION.length + 1, -1);
-	return { list: (count ? inner.slice(0, topLevelComma(inner)) : inner).trim(), count: n };
-}
-
-/** Where the last comma outside brackets and quotes is in `text`. */
-function topLevelComma(text:string):number {
-	let depth = 0;
-	let quote = '';
-	let at = text.length;
-	for (const [i, char] of [...text].entries()) {
-		if (quote) {
-			quote = char === quote ? '' : quote;
-		}
-		else if (char === '"' || char === '\'') {
-			quote = char;
-		}
-		else if ('([{'.includes(char)) {
-			depth += 1;
-		}
-		else if (')]}'.includes(char)) {
-			depth -= 1;
-		}
-		else if (char === ',' && depth === 0) {
-			at = i;
-		}
-	}
-	return at;
+	return { list: (count ? splitTop(inner).slice(0, -1).join(',') : inner).trim(), count: n };
 }
 
 /**

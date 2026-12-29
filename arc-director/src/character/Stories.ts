@@ -368,7 +368,10 @@ export class Stories<TEntity> {
 		return Object.fromEntries(this._waitsUntil);
 	}
 
-	/** A save is loaded: no judge's word is awaited any more, and each story in `waitsUntil` waits as long as it did. */
+	/**
+	 * A save is loaded: no judge's word is awaited any more (a gate that waited on one asks it again, its dice not rolled
+	 * again: {@link ThreadTries.judged}), and each story in `waitsUntil` waits as long as it did.
+	 */
 	public loaded(waitsUntil:{ readonly [story:string]:unknown }):void {
 		this._judging.clear();
 		this._waitsUntil.clear();
@@ -412,11 +415,18 @@ export class Stories<TEntity> {
 	private drawn(quest:QuestRecord, gates:Arc, read:QuestReader, who:string, missed:(names:readonly string[])=>void):Step | undefined {
 		const tries = quest.tries!;
 		const judging = this._judging.get(quest);
+		const judged = judging ? undefined : tries.judged;
+		const rejudged = judged === undefined ? undefined : this.gateOf(quest, judged)?.judge;
+		if (judged !== undefined && rejudged !== undefined && gates.some((gate) => gate.args.name === judged)) {
+			this.judge(quest, judged, rejudged);
+			return undefined;
+		}
 		if (judging && gates.some((gate) => gate.args.name === judging.gate)) {
 			if (judging.verdict === undefined) {
 				return undefined;
 			}
 			this._judging.delete(quest);
+			delete tries.judged;
 			if (judging.verdict) {
 				return gates.find((gate) => gate.args.name === judging.gate);
 			}
@@ -554,6 +564,7 @@ export class Stories<TEntity> {
 	private judge(quest:QuestRecord, gate:string, question:string):void {
 		const judging:Judging = { gate };
 		this._judging.set(quest, judging);
+		quest.tries!.judged = gate;
 		const asker = this.director.arcRunner(quest.writer);
 		void (asker ? this.ask(asker, question) : Promise.resolve(false)).then((yes) => {
 			judging.verdict = yes;
