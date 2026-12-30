@@ -13,7 +13,7 @@ import { REVEAL, REVEAL_EASE, REVEAL_FEATHER, REVEAL_REACH, revealCovers } from 
 import InferencePicker from './ui/InferencePicker.vue';
 import MindMenu from './ui/MindMenu.vue';
 import HudBench from './ui/HudBench.vue';
-import { inferenceSetup } from './director/inference';
+import { askServersAgain, inferenceSetup } from './director/inference';
 import { emptyHud } from './ui/hud-model';
 import { sessionKey } from './ui/session-key';
 import type { Session } from './engine/Session';
@@ -85,14 +85,15 @@ function fitSetup():void {
 	}
 }
 
-// Refits as the window, the column or the panel's own content (a section opening, a download's progress) changes size.
+// Refits as the window, the column, the title (its logo loading) or the panel's own content (a section opening, a download's progress) changes size.
 watch(setupPanel, (panel, before, onCleanup) => {
-	if (!panel || !column.value) {
+	if (!panel || !column.value || !title.value) {
 		return;
 	}
 	const sizes = new ResizeObserver(fitSetup);
 	sizes.observe(panel);
 	sizes.observe(column.value);
+	sizes.observe(title.value);
 	onCleanup(() => sizes.disconnect());
 });
 
@@ -154,7 +155,10 @@ watch(picker, (el) => {
 		disposeMenuPreview();
 	}
 });
+// A model server started or stopped while the player was in another tab shows as it is now when they come back.
+window.addEventListener('focus', askServersAgain);
 onUnmounted(() => {
+	window.removeEventListener('focus', askServersAgain);
 	window.clearTimeout(backdropTimer);
 	menuHandle.value?.stop();
 	menuHandle.value = null;

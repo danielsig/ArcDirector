@@ -155,6 +155,8 @@ async function go():Promise<void> {
 					<LlamaAppIcon v-else-if="c.id === 'llama'" class="glyph" />
 					<svg v-else class="glyph window" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5" /><path d="M3 9h18" /><circle class="dot" cx="6" cy="6.75" r="0.9" /><circle class="dot" cx="8.75" cy="6.75" r="0.9" /><circle class="dot" cx="11.5" cy="6.75" r="0.9" /></svg>
 					<b>{{ c.label }}</b>
+					<!-- Until models were first picked: the route that holds every reply to the Arc's grammar. -->
+					<span v-if="c.id === 'llama' && !hasSaved" class="ribbon" title="Runs models fast on your own machine, and holds every reply to what NPCs can do">★ Recommended</span>
 					<!-- Only why this browser cannot run models, where it cannot. -->
 					<span v-if="c.id === 'browser' && inferenceSetup.unsupported" class="says">{{ inferenceSetup.unsupported.split('\n')[0] }}</span>
 				</button>
@@ -330,6 +332,7 @@ button:focus-visible {
 }
 
 .choice {
+	position: relative;
 	min-width: 0;
 	min-height: 150px;
 	display: flex;
@@ -394,6 +397,27 @@ button:focus-visible {
 .choice.llama {
 	color: #f4ead2;
 	background: linear-gradient(135deg, #3a3530, #15120f);
+}
+
+/* The route to start with: a gold chip astride the card's bottom edge. */
+.ribbon {
+	position: absolute;
+	bottom: 0;
+	left: 50%;
+	transform: translate(-50%, 50%);
+	/* A pixel more above than below: the font's capitals stand a pixel above the cap line it gives. */
+	padding: 6px 12px 5px;
+	font-size: 13px;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	/* Trimmed to its capitals, so the padding alone places them: the font leaves more room above them than below. */
+	text-box: trim-both cap alphabetic;
+	white-space: nowrap;
+	color: var(--ink);
+	background: linear-gradient(180deg, #f6d77a, var(--gold));
+	border: var(--line-thin) solid var(--ink);
+	border-radius: 999px;
+	box-shadow: var(--shadow);
 }
 
 .choice.browser {

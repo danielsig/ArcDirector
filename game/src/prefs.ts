@@ -150,7 +150,7 @@ const DEFAULT = {
 	/** Music off in the scene picker and in scenes alike; its volume is kept. */
 	musicMuted: false,
 	musicPlayerOpen: false,
-	inference: 'lmstudio' as InferenceKind,
+	inference: 'llama' as InferenceKind,
 	/** The model id on the server NPCs think on (LM Studio or llama.cpp). Empty: the server's pick. */
 	model: '',
 	/** The browser model's file when `inference` is `browser`. */

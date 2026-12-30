@@ -289,6 +289,15 @@ export const llamaServer = reactive(newServer('llama', 'Llama app', 'the Llama a
  */
 export const MODEL_SERVERS:{ [kind in ServerKind]:ModelServer } = reactive({ lmstudio: lmStudio, llama: llamaServer });
 
+/** Asks every server asked before for its models again: one started, stopped or given other models since answers as it is now. */
+export function askServersAgain():void {
+	for (const server of Object.values(MODEL_SERVERS)) {
+		if (server.listed) {
+			void askServer(server.kind);
+		}
+	}
+}
+
 /** Asks server `kind` for its models now. */
 export function askServer(kind:ServerKind):Promise<void> {
 	switch (kind) {
@@ -315,10 +324,10 @@ export function removeCustomServer(id:CustomServerID):void {
 	setPrefs({ customServers: prefs().customServers.filter((s) => s.id !== id), ...unpickServer(prefs(), id) });
 }
 
-/** The prefs of `p` that pick server `id`, put back: NPCs thinking on it go back to LM Studio, and speech to where it can run. */
+/** The prefs of `p` that pick server `id`, put back: NPCs thinking on it go back to the Llama app, and speech to where it can run. */
 function unpickServer(p:Prefs, id:CustomServerID):Partial<Prefs> {
 	return {
-		...p.inference === id ? { inference: 'lmstudio', model: '' } : {},
+		...p.inference === id ? { inference: 'llama', model: '' } : {},
 		...p.hears === id ? { hears: 'auto', hearsModel: '' } : {},
 		...p.speaks === id ? { speaks: 'auto', speaksModel: '' } : {},
 	};
@@ -842,12 +851,12 @@ function loadBrowserModel(model:string, choice:Prefs):Promise<void> {
 
 /**
  * Deletes `model`'s download from the browser, a speech model's projector with it, unloading it first. What the menu
- * runs on it is unpicked, so nothing downloads it again: NPCs thinking with a main model go back to LM Studio, Skaldic
+ * runs on it is unpicked, so nothing downloads it again: NPCs thinking with a main model go back to the Llama app, Skaldic
  * Laya leaves quick decisions to the main model, and a speech model is simply not run.
  */
 export async function deleteBrowserModel(model:string):Promise<void> {
 	if (prefs().browserModel === model) {
-		setPrefs({ inference: 'lmstudio', browserModel: '' });
+		setPrefs({ inference: 'llama', browserModel: '' });
 	}
 	if (model === SKALDIC_LAYA.model && prefs().decisionModel === model) {
 		setPrefs({ decisionModel: '' });
